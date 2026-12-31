@@ -12,6 +12,9 @@ on:
       - 'scripts/render_preview.py'
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   render:
     runs-on: ubuntu-latest
