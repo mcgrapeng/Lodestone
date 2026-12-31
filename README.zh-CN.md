@@ -154,6 +154,28 @@ radar.py         CLI 门面：crawl | serve | web | today | summarize | restart
 
 数据流：`crawl` 扇出到七个源 → AI 过滤与去重 → `SKILL.md` 探测 → README 缓存 → upsert 进 Postgres（或 JSON）→ `/api/data`、`/api/top`、`/api/gain` 提供快照 → 前端渲染。所有抓取都走 `config.toml [orchestrator].priority` 的引擎阶梯，那是唯一白名单。
 
+## 部署
+
+**Docker（单镜像、单端口）。** 镜像内构建前端，由同一个 Python 进程托管在 `:8765`。
+
+```bash
+cp .env.example .env          # 设置 RADAR_TOKEN 与 GH_TOKEN
+docker compose up -d --build  # postgres + lodestone（另带一个每日 crawler 服务）
+open http://127.0.0.1:8765    # 请求需带 Authorization: Bearer $RADAR_TOKEN
+```
+
+非 loopback 绑定必须设 `RADAR_TOKEN`，否则 `serve.py` 拒绝启动。`crawler` 服务每天跑一次
+`radar.py crawl --notify`；想立刻刷新：`docker compose run --rm crawler python3 radar.py crawl`。
+
+**uv（不用容器）。**
+
+```bash
+uv pip install -r requirements.txt   # 或 python3 -m pip install -r requirements.txt
+```
+
+**裸机 / systemd。** `.env` 里设 `RADAR_HOST=0.0.0.0`、`RADAR_TOKEN`、`PGHOST…`，
+用 supervisor 跑 `python3 radar.py serve 8765`。
+
 ## 开发
 
 ```bash

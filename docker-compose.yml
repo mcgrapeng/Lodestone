@@ -1,0 +1,68 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      POSTGRES_DB: ai_radar
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  lodestone:
+    build: .
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PGHOST: postgres
+      PGPORT: 5432
+      PGUSER: postgres
+      PGPASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      PGDATABASE: ai_radar
+      RADAR_HOST: 0.0.0.0
+      RADAR_TOKEN: ${RADAR_TOKEN:?set RADAR_TOKEN in .env}
+      GH_TOKEN: ${GH_TOKEN:-}
+      LODESTONE_HOME: /data/lodestone
+      LLM_MIN_STARS: ${LLM_MIN_STARS:-50}
+    ports:
+      - "127.0.0.1:8765:8765"
+    volumes:
+      - lodestone-data:/data
+      - lodestone-appdata:/app/data
+    restart: unless-stopped
+
+  # One daily crawl, then sleep. Run manually to kick an immediate refresh:
+  #   docker compose run --rm crawler python3 radar.py crawl --notify
+  crawler:
+    build: .
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PGHOST: postgres
+      PGPORT: 5432
+      PGUSER: postgres
+      PGPASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      PGDATABASE: ai_radar
+      GH_TOKEN: ${GH_TOKEN:-}
+      LODESTONE_HOME: /data/lodestone
+      LODESTONE_NOTIFY_URLS: ${LODESTONE_NOTIFY_URLS:-}
+      LODESTONE_WEBHOOK_URL: ${LODESTONE_WEBHOOK_URL:-}
+    volumes:
+      - lodestone-data:/data
+      - lodestone-appdata:/app/data
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - "while true; do python3 radar.py crawl --notify; sleep 86400; done"
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+  lodestone-data:
+  lodestone-appdata:

@@ -83,6 +83,26 @@ def _feed_repos(limit: int = 40) -> tuple[list[dict], str | None]:
     return [], None
 
 
+def _history_payload(slug: str, days: int = 90) -> dict:
+    """Daily star points for one repo; JSON-only mode returns an empty list."""
+    points: list[dict] = []
+    if db._DB_OK:
+        try:
+            conn = db.connect()
+            try:
+                points = db.query_repo_history(conn, slug, days=days)
+            finally:
+                conn.close()
+        except Exception as e:
+            print(f"  [warn] history read failed: {e}", file=sys.stderr)
+    return {
+        "name": slug,
+        "days": days,
+        "points": points,
+        "has_data": bool(points),
+    }
+
+
 def _want_velocity_sort(path: str) -> bool:
     """True when `?sort=velocity` is requested on /api/data."""
     qs = urllib.parse.parse_qs(urllib.parse.urlparse(path).query)
@@ -1244,6 +1264,23 @@ def serve(port=8765):
 
             # ponytail: code-graph endpoints — integrate graphify + code-review-graph
             # for installed skills so the UI can render rich relationship visualizations.
+            # ponytail: 2026-12 — daily star history for the drawer sparkline.
+            # JSON-only mode has no history (snapshots live in Postgres only),
+            # so it answers with an empty list plus a note instead of 404.
+            if self.path.startswith("/api/repo/") and self.path.endswith("/history"):
+                slug = urllib.parse.unquote(
+                    self.path[len("/api/repo/") : -len("/history")]
+                ).strip("/")
+                if "/" not in slug:
+                    return self._json({"error": "repo name must be owner/repo"}, status=400)
+                days = 90
+                parsed = urllib.parse.urlparse(self.path)
+                qs = urllib.parse.parse_qs(parsed.query)
+                try:
+                    days = min(365, max(7, int(qs.get("days", ["90"])[0])))
+                except ValueError:
+                    pass
+                return self._json(_history_payload(slug, days))
             if self.path.startswith("/api/graph/"):
                 try:
                     slug = urllib.parse.unquote(

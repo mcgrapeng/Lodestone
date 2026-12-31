@@ -29,6 +29,7 @@ try:
         query_gain,
         query_all_repos_for_summarize,
         query_last_crawl_at,
+        query_repo_history,
         _dicts,
     )
 
@@ -53,6 +54,7 @@ except ImportError as _exc:
     upsert_repos = replace_categories = snapshot_stars = set_trending = None  # type: ignore
     query_top_5k = query_hot_now = query_categories = query_gain = None  # type: ignore
     query_last_crawl_at = lambda *_a, **_k: None  # type: ignore
+    query_repo_history = lambda *_a, **_k: []  # type: ignore
 
 __all__ = [
     "connect",
@@ -69,4 +71,5 @@ __all__ = [
     "query_categories",
     "query_gain",
     "query_last_crawl_at",
+    "query_repo_history",
 ]

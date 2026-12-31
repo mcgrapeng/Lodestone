@@ -11,5 +11,20 @@ dependencies = [
     "pg8000>=1.30",
 ]
 
+[project.optional-dependencies]
+# Optional: multi-channel digest push (Telegram / Discord / ntfy / email).
+notify = ["apprise>=1.9"]
+# Optional: stronger fetch engines for github.com/trending (tier ladder).
+scrape = ["httpx>=0.27", "cloudscraper>=1.2.70"]
+
+[project.scripts]
+lodestone = "radar_pkg.__main__:main"
+
+[tool.setuptools]
+py-modules = ["radar", "env_loader"]
+
+[tool.setuptools.packages.find]
+include = ["radar_pkg*", "sources*", "scrapers*", "db*"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]

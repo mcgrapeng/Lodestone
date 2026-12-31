@@ -1,0 +1,128 @@
+{
+  "_comment": "Golden set for the LLM 5-bucket prompt + rubric. Offline tests feed the canned 'reply' through radar_pkg.llm_analyze._normalize; scripts/llm_eval.py can instead call the configured provider and check the same expectations.",
+  "cases": [
+    {
+      "id": "agent_skill_repo",
+      "input": {
+        "name": "obra/superpowers",
+        "readme": "## What is it\nA skills framework for coding agents.\n## Features\n- Reusable skills\n- Slash commands",
+        "topics": ["agent-skills", "claude-code"],
+        "lang": "Markdown",
+        "category_hint": "agent",
+        "source": "github"
+      },
+      "reply": {
+        "ai_relevant": true,
+        "bucket": "agent",
+        "content_type": "tool_or_prompt",
+        "axes": {"sig": 5, "nov": 6, "cred": 5, "reson": 7, "act": 9},
+        "what": "为编程代理提供可复用技能包",
+        "can_do": "技能库、斜杠命令、多代理适配",
+        "problem": "代理每次从零开始，缺少可复用工作流",
+        "alternatives": [{"name": "anthropics/skills", "pros": "官方维护", "cons": "覆盖面窄"}],
+        "when_to_use": "用 Claude Code 或同类代理做团队协作时选它"
+      },
+      "expect": {"ai_relevant": true, "bucket": "agent", "min_score": 50, "max_score": 100}
+    },
+    {
+      "id": "research_paper",
+      "input": {
+        "name": "arxiv/2401.12345",
+        "readme": "We propose a bounded-memory method for long agent trajectories.",
+        "topics": ["arxiv", "cs.AI"],
+        "lang": "Paper",
+        "source": "arxiv"
+      },
+      "reply": {
+        "ai_relevant": true,
+        "bucket": "model",
+        "content_type": "research_paper",
+        "axes": {"sig": 8, "nov": 7, "cred": 6, "reson": 4, "act": 2},
+        "what": "长程代理的有界记忆方法",
+        "can_do": "压缩历史轨迹、维持任务状态",
+        "problem": "代理上下文窗口有限，长任务会丢状态",
+        "alternatives": [],
+        "when_to_use": "做长时运行代理时参考该方法"
+      },
+      "expect": {"ai_relevant": true, "bucket": "model", "min_score": 50, "max_score": 100}
+    },
+    {
+      "id": "not_ai_project",
+      "input": {
+        "name": "some/game-engine",
+        "readme": "A 2D game framework with sprite animation.",
+        "topics": ["gamedev"],
+        "lang": "C++",
+        "source": "github"
+      },
+      "reply": {
+        "ai_relevant": false,
+        "bucket": "",
+        "content_type": "product_launch",
+        "axes": {"sig": 2, "nov": 2, "cred": 3, "reson": 4, "act": 5},
+        "what": "",
+        "can_do": "",
+        "problem": "",
+        "alternatives": [],
+        "when_to_use": ""
+      },
+      "expect": {"ai_relevant": false, "score": 0}
+    },
+    {
+      "id": "model_release",
+      "input": {
+        "name": "org/new-model",
+        "readme": "Release of a new open-weights model.",
+        "topics": ["llm", "model"],
+        "lang": "Python",
+        "source": "huggingface_models"
+      },
+      "reply": {
+        "ai_relevant": true,
+        "bucket": "model",
+        "content_type": "model_release",
+        "axes": {"sig": 7, "nov": 6, "cred": 7, "reson": 8, "act": 6},
+        "what": "新的开源权重模型",
+        "can_do": "推理、微调",
+        "problem": "闭源模型成本高",
+        "alternatives": [{"name": "Qwen", "pros": "生态好", "cons": "显存需求大"}],
+        "when_to_use": "需要本地可控模型时选它"
+      },
+      "expect": {"ai_relevant": true, "bucket": "model", "min_score": 60, "max_score": 100}
+    },
+    {
+      "id": "tutorial_explainer",
+      "input": {
+        "name": "someone/rag-guide",
+        "readme": "A step-by-step guide to building a RAG pipeline.",
+        "topics": ["rag", "tutorial"],
+        "lang": "Jupyter",
+        "source": "awesome_lists"
+      },
+      "reply": {
+        "ai_relevant": true,
+        "bucket": "rag",
+        "content_type": "tutorial_explainer",
+        "axes": {"sig": 2, "nov": 2, "cred": 3, "reson": 5, "act": 8},
+        "what": "从零搭 RAG 管线的教程",
+        "can_do": "切块、向量检索、重排序",
+        "problem": "新人不清楚 RAG 完整流程",
+        "alternatives": [],
+        "when_to_use": "初次搭建知识库检索时选它"
+      },
+      "expect": {"ai_relevant": true, "bucket": "rag", "min_score": 40, "max_score": 100}
+    },
+    {
+      "id": "garbage_reply",
+      "input": {
+        "name": "x/unknown",
+        "readme": "",
+        "topics": [],
+        "lang": null,
+        "source": "github"
+      },
+      "reply": {"what": "", "can_do": "", "problem": "", "when_to_use": ""},
+      "expect": {"rejected": true}
+    }
+  ]
+}

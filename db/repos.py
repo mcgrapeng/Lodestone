@@ -365,3 +365,24 @@ def query_last_crawl_at(conn) -> str | None:
         return None
     v = row[0]
     return v.isoformat() if hasattr(v, "isoformat") else str(v)
+
+
+def query_repo_history(conn, name: str, days: int = 90) -> list[dict]:
+    """Daily star snapshots for one repo, oldest first.
+
+    Each row is {date: 'YYYY-MM-DD', stars: int}. Empty when the repo has no
+    history yet (fresh install) — the caller renders that as "no data".
+    """
+    cur = conn.cursor()
+    cur.execute(
+        """
+        SELECT to_char(date_trunc('day', snapshot_at), 'YYYY-MM-DD') AS date,
+               stars
+        FROM repo_stars_history
+        WHERE repo_name = %s
+          AND snapshot_at >= NOW() - (%s || ' days')::interval
+        ORDER BY snapshot_at ASC
+        """,
+        (name, int(days)),
+    )
+    return _dicts(cur)

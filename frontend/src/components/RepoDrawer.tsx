@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
   Drawer,
   DrawerContent,
@@ -9,10 +9,11 @@ import {
   DrawerClose,
 } from '@appica/ui-react'
 import { X, Star, GitFork, ExternalLink, Globe, Calendar, Loader2, Download, Trash2, RefreshCw, Check } from 'lucide-react'
-import type { Repo } from '../lib/types'
+import type { Repo, StarPoint } from '../lib/types'
 import { api } from '../lib/api'
 import { formatStars, repoOwner, repoSlug } from '../lib/format'
 import { sourceOf } from '../lib/filters'
+import { StarSparkline } from './StarSparkline'
 
 /** 安装平台多选 — 与后端 SKILL_PLATFORM_PATHS 一一对应（config.toml [install.platforms] 可扩展） */
 const PLATFORMS = [
@@ -37,6 +38,20 @@ export function RepoDrawer({ repo, open, onClose, onRepoChanged }: RepoDrawerPro
   const [msg, setMsg] = useState<string | null>(null)
   // 平台多选 — 默认不勾任何平台（2026-09 用户决策；强制显式选择避免误装）
   const [targets, setTargets] = useState<string[]>([])
+  // ponytail: 2026-12 — daily star history for the sparkline (PG only; JSON
+  // mode returns an empty list, which the component renders as a hint).
+  const [history, setHistory] = useState<StarPoint[] | null>(null)
+
+  useEffect(() => {
+    if (!open || !repo) return
+    let cancelled = false
+    setHistory(null)
+    api
+      .getRepoHistory(repo.name)
+      .then((res) => { if (!cancelled) setHistory(res.points) })
+      .catch(() => { if (!cancelled) setHistory([]) })
+    return () => { cancelled = true }
+  }, [open, repo?.name])
 
   function toggleTarget(id: string) {
     setTargets((prev) =>
@@ -166,6 +181,13 @@ export function RepoDrawer({ repo, open, onClose, onRepoChanged }: RepoDrawerPro
                     {repo.pushed || repo.updated || '—'}
                   </div>
                 </div>
+              </div>
+
+              <div className="card-surface mb-5 p-3">
+                <div className="mb-2 text-[11px] uppercase tracking-wider text-foreground-subtle">
+                  星标走势 · 近 90 天
+                </div>
+                <StarSparkline points={history ?? []} width={260} />
               </div>
 
               {/* 安装 / 更新 / 卸载 — skills 闭环 */}

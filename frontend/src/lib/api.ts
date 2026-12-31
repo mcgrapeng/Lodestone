@@ -8,6 +8,7 @@ import type {
   LlmStatus,
   LocalData,
   RefreshStatus,
+  RepoHistory,
   Settings,
   Snapshot,
   Stats,
@@ -62,6 +63,15 @@ export const api = {
 
   async getStats(): Promise<Stats> {
     return jsonOrThrow(await fetch(`${BASE}/api/stats`))
+  },
+
+  async getRepoHistory(name: string, days = 90): Promise<RepoHistory> {
+    // keep the owner/repo slash literal; encode each segment separately so
+    // proxies never see %2F
+    const slug = name.split('/').map(encodeURIComponent).join('/')
+    return jsonOrThrow(
+      await fetch(`${BASE}/api/repo/${slug}/history?days=${days}`),
+    )
   },
 
   async getGain(minDelta = 50, page = 1, size = 24): Promise<GainPage> {

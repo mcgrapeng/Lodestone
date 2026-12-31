@@ -283,3 +283,15 @@ export type UpgradeAllResult = {
 
 // ponytail: 兼容旧名
 export type crawlProgress = CrawlProgress
+
+export interface StarPoint {
+  date: string
+  stars: number
+}
+
+export interface RepoHistory {
+  name: string
+  days: number
+  points: StarPoint[]
+  has_data: boolean
+}

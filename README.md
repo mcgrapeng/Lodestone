@@ -154,6 +154,30 @@ radar.py         CLI facade: crawl | serve | web | today | summarize | restart
 
 The flow: `crawl` fans out to the seven sources → AI filter and dedupe → `SKILL.md` probe → README cache → upsert into Postgres (or JSON) → `/api/data`, `/api/top`, `/api/gain` serve the snapshot → the dashboard renders it. Every fetch goes through the engine ladder in `config.toml [orchestrator].priority`, which is the only allowlist.
 
+## Deploy
+
+**Docker (single image, one port).** The image builds the frontend and serves
+it from the same Python process on `:8765`.
+
+```bash
+cp .env.example .env          # set RADAR_TOKEN and GH_TOKEN
+docker compose up -d --build  # postgres + lodestone (+ a daily crawler service)
+open http://127.0.0.1:8765    # send Authorization: Bearer $RADAR_TOKEN
+```
+
+Non-loopback binds always need `RADAR_TOKEN` — `serve.py` refuses to start
+without it. The `crawler` service runs `radar.py crawl --notify` once a day;
+kick an immediate refresh with `docker compose run --rm crawler python3 radar.py crawl`.
+
+**uv (no container).**
+
+```bash
+uv pip install -r requirements.txt   # or: python3 -m pip install -r requirements.txt
+```
+
+**Bare metal / systemd.** Set `RADAR_HOST=0.0.0.0`, `RADAR_TOKEN`, `PGHOST…`
+in `.env` and run `python3 radar.py serve 8765` under your supervisor.
+
 ## Development
 
 ```bash
