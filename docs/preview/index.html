@@ -259,6 +259,12 @@ cp .env.example .env                               # optional: fill in what you 
 ./radar.py web                         # dashboard at http://127.0.0.1:8765
 </code></pre>
 <p>The first crawl builds the database and schema automatically. Skip Postgres entirely and Lodestone falls back to <code>data/latest.json</code>.</p>
+<h3 id="mcp-optional">MCP (optional)</h3>
+<p>Lodestone can expose its data to any MCP client as a read-only stdio server:</p>
+<pre><code class="language-bash">python3 -m pip install 'lodestone[mcp]'   # or: pip install mcp
+./radar.py mcp                            # stdio: search_repos / get_snapshot / list_local
+</code></pre>
+<p>Point your MCP client at <code>python3 radar.py mcp</code> (from the repo root). All three tools are read-only — no crawl, no install.</p>
 <h2 id="screens">Screens</h2>
 <h3 id="hot-the-default-view">Hot — the default view</h3>
 <p>Every crawled repo, split across 27 categories. <strong>Installed</strong> (it is on your machine) and <strong>Trending</strong> (new today) badges tell you what to act on — the screenshot at the top of this page is this view.</p>
@@ -332,6 +338,10 @@ cp .env.example .env                               # optional: fill in what you 
 <tr>
   <td>Digest push</td>
   <td><code>radar.py notify</code> or <code>radar.py crawl --notify</code>; Apprise URLs (Telegram / Discord / ntfy / email) with a plain webhook fallback</td>
+</tr>
+<tr>
+  <td>Read-only MCP server</td>
+  <td><code>radar.py mcp</code> speaks MCP over stdio: <code>search_repos</code>, <code>get_snapshot</code>, <code>list_local</code>; needs <code>pip install 'lodestone[mcp]'</code></td>
 </tr>
 </tbody>
 </table>
@@ -730,6 +740,11 @@ rm -rf ~/lodestone/data/*    # 清数据快照（可选）
   <td>月度自查</td>
 </tr>
 <tr>
+  <td><code>./radar.py mcp</code></td>
+  <td>只读 MCP stdio 服务（<code>search_repos</code> / <code>get_snapshot</code> / <code>list_local</code>）</td>
+  <td>接 Claude Code / Codex 等 MCP 客户端</td>
+</tr>
+<tr>
   <td><code>cd frontend &amp;&amp; npm run dev</code></td>
   <td>起 Vite + Python（dev 热更新）</td>
   <td>改前端代码</td>
@@ -1063,7 +1078,7 @@ for r in d['hot_now'][:5]:
 </section>
 
 <footer class="site-footer">
-  <p>Lodestone · Apache-2.0 · 渲染时间 2026-12-31 16:01</p>
+  <p>Lodestone · Apache-2.0 · 渲染时间 2026-12-31 16:52</p>
   <p>Regenerate: <code>python3 scripts/render_preview.py</code> · Logo: <code>docs/logo.svg</code></p>
 </footer>
 
