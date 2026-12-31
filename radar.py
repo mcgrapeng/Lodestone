@@ -11,6 +11,7 @@ Commands:
   radar.py serve          - JSON API on http://localhost:PORT (loopback only; Vite at :5173 proxies /api/* here)
   radar.py web            - one-shot dashboard: start serve in background (if needed) + open browser
   radar.py today          - print today's top picks in terminal
+  radar.py mcp            - read-only MCP stdio server (search_repos / get_snapshot / list_local)
 
 Reuses `gh` CLI for GitHub auth (avoids token management).
 Ponytail: minimum code, stdlib only, UI lives in frontend/.
@@ -103,17 +104,11 @@ from radar_pkg.readme import (  # noqa: F401
     fetch_and_cache_readmes,
 )
 from radar_pkg.install import (  # noqa: F401
-    _GENERIC_TOPICS,
     _git_head_sha,
     _git_pull_fast_forward,
     _git_remote_head_sha,
     install_skill_from_github,
     uninstall_skill,
-    replace_skill,
-    find_skill_replacements,
-    set_capability_origin,
-    group_capabilities_by_origin,
-    install_cli_wrapper,
 )
 from radar_pkg.crawl import (  # noqa: F401
     acquire_crawl_lock,
@@ -222,6 +217,10 @@ if __name__ == "__main__":
         res = _notify.send(_notify.top_repos(_a.top), limit=_a.top)
         print(json.dumps(res, ensure_ascii=False, indent=2))
         sys.exit(0 if res.get("ok") else 1)
+    elif cmd == "mcp":
+        # ponytail: 2026-12 — read-only MCP stdio server (search/snapshot/local).
+        from radar_pkg.mcp import main as _mcp_main
+        sys.exit(_mcp_main())
     elif cmd == "today":
         today()
     elif cmd == "audit":

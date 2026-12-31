@@ -103,6 +103,88 @@ def _history_payload(slug: str, days: int = 90) -> dict:
     }
 
 
+def _compact_repo(d: dict) -> dict:
+    """Shape a search-hit row for the JSON API (matches the /api/data card fields)."""
+    return {
+        "name": d.get("name"),
+        "url": d.get("url"),
+        "description": d.get("description"),
+        "desc_zh": d.get("desc_zh"),
+        "stars": d.get("stars"),
+        "forks": d.get("forks"),
+        "lang": d.get("lang"),
+        "topics": d.get("topics") or [],
+        "pushed": d.get("pushed_at") or d.get("pushed"),
+        "updated": d.get("updated_at") or d.get("updated"),
+        "trending": bool(d.get("trending")),
+        "stars_today": d.get("stars_today"),
+        "is_skill": bool(d.get("is_skill")),
+        "best_category": d.get("best_category"),
+        "summary_sections": d.get("summary_sections"),
+        "analysis_5d": d.get("analysis_5d"),
+        "local_installed": bool(d.get("local_installed")),
+    }
+
+
+def _search_payload(q: str, limit: int = 30, offset: int = 0) -> dict:
+    """Search repos: PG full-text+ILIKE when available, else a snapshot scan.
+
+    The snapshot fallback keeps the same response shape so the frontend can
+    call one endpoint in both modes. It only sees hot_now + categories.
+    """
+    q = (q or "").strip()
+    if not q:
+        return {"repos": [], "total": 0, "q": "", "source": "empty"}
+    if db._DB_OK:
+        try:
+            conn = db.connect()
+            try:
+                data = db.query_search(conn, q, limit=limit, offset=offset)
+                data["source"] = "pg"
+                data["repos"] = [_compact_repo(r) for r in data["repos"]]
+                return data
+            finally:
+                conn.close()
+        except Exception as e:
+            print(f"  [warn] search db failed ({e}); falling back to snapshot", file=sys.stderr)
+    latest = core.DATA / "latest.json"
+    if latest.is_file():
+        try:
+            snap = json.loads(latest.read_text())
+        except Exception:
+            snap = {}
+        seen: set[str] = set()
+        pool: list[dict] = []
+        for r in list(snap.get("hot_now") or []) + [
+            r for c in (snap.get("categories") or []) for r in (c.get("repos") or [])
+        ]:
+            n = r.get("name")
+            if n and n not in seen:
+                seen.add(n)
+                pool.append(r)
+        needle = q.lower()
+        hits = [
+            r
+            for r in pool
+            if needle in (r.get("name") or "").lower()
+            or needle in (r.get("desc_zh") or "").lower()
+            or needle in (r.get("description") or "").lower()
+            or any(needle in str(t).lower() for t in (r.get("topics") or []))
+        ]
+        hits.sort(key=lambda r: r.get("stars") or 0, reverse=True)
+        total = len(hits)
+        page = hits[offset : offset + limit]
+        return {
+            "repos": [_compact_repo(r) for r in page],
+            "total": total,
+            "q": q,
+            "limit": limit,
+            "offset": offset,
+            "source": "snapshot",
+        }
+    return {"repos": [], "total": 0, "q": q, "limit": limit, "offset": offset, "source": "none"}
+
+
 def _want_velocity_sort(path: str) -> bool:
     """True when `?sort=velocity` is requested on /api/data."""
     qs = urllib.parse.parse_qs(urllib.parse.urlparse(path).query)
@@ -120,26 +202,10 @@ def _pid_alive(pid: int) -> bool:
         return False
     except PermissionError:
         return True  # 进程存在,只是当前用户没权限信号
-from radar_pkg.core import (
-    DATA,
-    MANUAL_SEED_REPOS,
-    ROOT,
-    TOP_5K_LIMIT,
-    _repo_slug_from_url,
-    is_ai_relevant,
-)
+from radar_pkg.core import DATA, ROOT, is_ai_relevant
 from radar_pkg.detect import SUPPORTED_CLIS, detect_cli_tools, detect_local_skills, invalidate_local_scan
-from radar_pkg.gh import gh_fetch_repo, gh_search
-from radar_pkg.install import (
-    find_skill_replacements,
-    group_capabilities_by_origin,
-    install_cli_wrapper,
-    install_skill_from_github,
-    replace_skill,
-    set_capability_origin,
-    uninstall_skill,
-)
-from radar_pkg.match import _annotate_local_installed, _build_plugin_segs, _installed_segments, _load_repo_index, _per_cli_installed_map
+from radar_pkg.install import install_skill_from_github, uninstall_skill
+from radar_pkg.match import _annotate_local_installed, _build_plugin_segs, _installed_segments, _per_cli_installed_map
 
 """radar_pkg.serve — 由 radar.py 搬移(2026-09 架构拆分)。"""
 # ponytail: 2026-09 — /api/health 用的进程级启动时间戳(模块加载即设定一次)
@@ -309,14 +375,10 @@ def serve(port=8765):
     Endpoints:
       GET  /api/data    → {hot_now, categories, fetched_at}
       GET  /api/local   → {skills, commands, agents, plugins, clis, ...}
-      GET  /api/top     → paginated 1k+ star AI repos
+      GET  /api/search  → full-text + substring search over the repo table
       GET  /api/gain    → repos with star delta ≥ min_delta (24h / 7d)
-      GET  /api/workbuddy → workbuddy picks
       POST /api/crawl   → spawn `radar.py crawl` in background
       POST /api/install → clone+symlink a skill
-      POST /api/install-cli → wrap a CLI as slash command
-      POST /api/local/origin → tag a command/agent/plugin with GitHub URL
-      POST /api/local/replace → replace an installed skill with a stronger one
     """
     socketserver.ThreadingTCPServer.allow_reuse_address = True
 
@@ -652,6 +714,19 @@ def serve(port=8765):
             # 杀掉当前端口的旧 serve 进程,启动新 detached serve,等就绪后返回.
             # 旧进程仍能继续响应本请求(200 返回后自杀).
             # /api/restart handler is in do_POST (state-changing op).
+            if self.path.startswith("/api/search"):
+                parsed = urllib.parse.urlparse(self.path)
+                qs = urllib.parse.parse_qs(parsed.query)
+                q = (qs.get("q", [""])[0] or "").strip()[:120]
+                try:
+                    limit = min(100, max(1, int(qs.get("limit", ["30"])[0])))
+                except ValueError:
+                    limit = 30
+                try:
+                    offset = max(0, int(qs.get("offset", ["0"])[0]))
+                except ValueError:
+                    offset = 0
+                return self._json(_search_payload(q, limit=limit, offset=offset))
             if self.path == "/api/data":
                 if db._DB_OK:
                     try:
@@ -776,8 +851,6 @@ def serve(port=8765):
             if self.path == "/api/local":
                 local = detect_local_skills()
                 legacy_clis = detect_cli_tools()
-                repos_idx = _load_repo_index()
-                replacements = find_skill_replacements(local, repos_idx)
                 # ponytail: merge detect_local_skills clis (brew/uv/cargo/cask) with legacy 14 CLI list
                 merged_clis = dict(legacy_clis)
                 for group, items in (local.get("clis") or {}).items():
@@ -837,8 +910,6 @@ def serve(port=8765):
                         "plugins": local["plugins"],
                         "clis": merged_clis,
                         "mcp_servers": local.get("mcp_servers") or [],
-                        "groups": group_capabilities_by_origin(local),
-                        "replacements": replacements,
                         "upgradable": upgradable_map,
                         "counts": {
                             "skills": len(skills_data),
@@ -979,131 +1050,6 @@ def serve(port=8765):
                     self._json({"error": str(e)}, status=500)
                 return
 
-            if self.path == "/api/scrapers/status":
-                # ponytail: exposes the {engine: available} map for the 🛠 引擎
-                # panel in the UI. Cached via scrapers.status() which itself caches
-                # the underlying is_available() calls.
-                try:
-                    from scrapers import status as _scraper_status
-
-                    self._json(_scraper_status())
-                except ImportError:
-                    self._json({"error": "scrapers module unavailable"}, status=503)
-                return
-            if self.path == "/api/workbuddy":
-                picks_path = DATA / "workbuddy_picks.json"
-                picks = []
-                if picks_path.exists():
-                    try:
-                        picks = json.loads(picks_path.read_text())
-                    except (OSError, ValueError):
-                        picks = []
-                return self._json({"picks": picks, "count": len(picks)})
-            if self.path.startswith("/api/top"):
-                # ponytail: server-paginate from PG (was: read latest.json + slice client-side)
-                parsed = urllib.parse.urlparse(self.path)
-                qs = urllib.parse.parse_qs(parsed.query)
-                try:
-                    page = max(1, int(qs.get("page", ["1"])[0]))
-                except ValueError:
-                    page = 1
-                try:
-                    size = min(48, max(1, int(qs.get("size", ["12"])[0])))
-                except ValueError:
-                    size = 12
-                sort = qs.get("sort", ["stars"])[0]
-                if db._DB_OK:
-                    try:
-                        conn = db.connect()
-                        try:
-                            data = db.query_top_5k(
-                                conn, page=page, size=size, sort=sort
-                            )
-                        finally:
-                            conn.close()
-                        local_sk = detect_local_skills()
-                        _annotate_local_installed(
-                            data.get("repos"),
-                            _installed_segments(local_sk),
-                            _build_plugin_segs(local_sk),
-                        )
-                        return self._json(data)
-                    except Exception as e:
-                        print(
-                            f"  [warn] /api/top db read failed: {e}; falling back to latest.json",
-                            file=sys.stderr,
-                        )
-                # ponytail: fallback — paginate all repos from latest.json in-memory.
-                # Filter to 1k+ stars to mirror PG query_top_5k's star gate so the
-                # JSON-only mode doesn't show 50-star repos in the "1k+ 主流" view.
-                latest = DATA / "latest.json"
-                if latest.exists():
-                    snap = json.loads(latest.read_text())
-                    all_repos = list(snap.get("hot_now") or []) + [
-                        r
-                        for c in (snap.get("categories") or [])
-                        for r in c.get("repos") or []
-                    ]
-                    # dedupe by name, keep highest stars
-                    by_name = {}
-                    for r in all_repos:
-                        n = r.get("name")
-                        if not n:
-                            continue
-                        if n not in by_name or r.get("stars", 0) > by_name[n].get(
-                            "stars", 0
-                        ):
-                            by_name[n] = r
-                    # 2026-08 — drop the ≥1000 ⭐ filter. The "1k+ 主流 AI 项目"
-                    # view should show ALL mainstream AI tools / skills / plugins
-                    # regardless of star count (a fresh trending MCP server with
-                    # 200 stars is still mainstream). The category filter at the
-                    # front-end side is the right way to gate; the API should
-                    # return the full pool.
-                    repos_1k = list(by_name.values())
-                    # ponytail: pin MANUAL_SEED_REPOS to the front so they show up regardless of stars rank
-                    # (lidge-jun/opencodex = 3264⭐ is in MANUAL_SEED but doesn't make top 48 by stars)
-                    seen = set(r["name"] for r in repos_1k)
-                    pinned_first = []
-                    for full_name in MANUAL_SEED_REPOS:
-                        if full_name in seen:
-                            pinned_first.append(by_name[full_name])
-                            seen.discard(full_name)
-                    rest = [r for r in repos_1k if r["name"] in seen]
-                    if sort == "stars":
-                        sort_key = lambda r: r.get("stars", 0)
-                        reverse = True
-                    elif sort == "recent":
-                        sort_key = lambda r: r.get("pushed", "") or ""
-                        reverse = True
-                    elif sort == "name":
-                        sort_key = lambda r: (r.get("name") or "").lower()
-                        reverse = False
-                    else:
-                        sort_key = lambda r: r.get("stars", 0)
-                        reverse = True
-                    repos = pinned_first + sorted(rest, key=sort_key, reverse=reverse)
-                    total = len(repos)
-                    start = (page - 1) * size
-                    page_repos = repos[start : start + size]
-                    local_sk = detect_local_skills()
-                    _annotate_local_installed(
-                        page_repos,
-                        _installed_segments(local_sk),
-                        _build_plugin_segs(local_sk),
-                    )
-                    return self._json(
-                        {
-                            "repos": page_repos,
-                            "total": total,
-                            "page": page,
-                            "size": size,
-                            "pages": max(1, (total + size - 1) // size),
-                        }
-                    )
-                return self._json(
-                    {"error": "no data — run ./radar.py crawl"}, status=503
-                )
             if self.path.startswith("/api/gain"):
                 parsed = urllib.parse.urlparse(self.path)
                 qs = urllib.parse.parse_qs(parsed.query)
@@ -1262,8 +1208,6 @@ def serve(port=8765):
                     {"error": "no data — run ./radar.py crawl"}, status=503
                 )
 
-            # ponytail: code-graph endpoints — integrate graphify + code-review-graph
-            # for installed skills so the UI can render rich relationship visualizations.
             # ponytail: 2026-12 — daily star history for the drawer sparkline.
             # JSON-only mode has no history (snapshots live in Postgres only),
             # so it answers with an empty list plus a note instead of 404.
@@ -1281,198 +1225,6 @@ def serve(port=8765):
                 except ValueError:
                     pass
                 return self._json(_history_payload(slug, days))
-            if self.path.startswith("/api/graph/"):
-                try:
-                    slug = urllib.parse.unquote(
-                        self.path[len("/api/graph/") :]
-                    ).strip("/")
-                    owner_repo = slug
-                    if "/" not in owner_repo:
-                        idx = _load_repo_index()
-                        if slug in idx:
-                            owner_repo = idx[slug].get("name", "")
-                    if "/" not in owner_repo:
-                        # ponytail: fall back to local scan — installed skills without
-                        # a PG entry should still be resolvable for graph viz.
-                        local = detect_local_skills()
-                        for s, meta in (local.get("skills") or {}).items():
-                            if s == slug:
-                                if meta.get("url"):
-                                    owner_repo = _repo_slug_from_url(meta["url"])
-                                else:
-                                    owner_repo = f"local/{slug}"
-                                break
-                    if "/" not in owner_repo:
-                        return self._json(
-                            {"error": f"unknown skill: {slug}"}, status=404
-                        )
-                    owner, repo = owner_repo.split("/", 1)
-                    candidates = [
-                        core.SKILLS_CACHE / f"{owner}__{repo}",
-                        core.SKILLS_CACHE / repo,
-                        Path.home() / ".claude" / "skills" / repo,
-                        Path.home() / ".codex" / "skills" / repo,
-                    ]
-                    skill_dir = next(
-                        (p for p in candidates if p.exists()), None
-                    )
-                    if not skill_dir:
-                        return self._json(
-                            {"error": f"skill {owner_repo} not installed locally"},
-                            status=404,
-                        )
-                    graph_path = skill_dir / "graphify-out" / "graph.json"
-                    # ponytail: graceful path — if no graph.json exists, try building it
-                    # in-place via `graphify update <skill_dir>` (uses tree-sitter, no LLM).
-                    # If still nothing (e.g. SKILL.md-only skills), return an actionable 200.
-                    if not graph_path.exists():
-                        build = subprocess.run(
-                            ["graphify", "update", str(skill_dir), "--no-cluster"],
-                            capture_output=True,
-                            text=True,
-                            timeout=60,
-                        )
-                        # build.returncode may be 0 even when no code was found
-                    if graph_path.exists():
-                        r = subprocess.run(
-                            [
-                                "graphify",
-                                "explain",
-                                slug,
-                                "--graph",
-                                str(graph_path),
-                            ],
-                            capture_output=True,
-                            text=True,
-                            timeout=30,
-                        )
-                        if r.returncode == 0:
-                            return self._json(
-                                {
-                                    "ok": True,
-                                    "skill": owner_repo,
-                                    "source": "graphify",
-                                    "explanation": r.stdout.strip(),
-                                }
-                            )
-                    # ponytail: fallback — return install metadata so the UI can still
-                    # render *something* useful (stars, topics, readme hint) when the
-                    # skill has no code to graph (most Claude Code skills are SKILL.md only).
-                    idx = _load_repo_index()
-                    repo_meta = idx.get(slug) or {}
-                    return self._json(
-                        {
-                            "ok": True,
-                            "skill": owner_repo,
-                            "source": "metadata",
-                            "explanation": (
-                                "此 skill 主要由 SKILL.md 组成（无 Python/TS 代码可做图谱分析）。"
-                                "可用的元数据："
-                                + (
-                                    f"\n  • 描述：{repo_meta.get('description', '')[:160]}"
-                                    if repo_meta.get("description")
-                                    else ""
-                                )
-                                + (
-                                    f"\n  • ⭐ {repo_meta.get('stars', 0):,}"
-                                    if repo_meta.get("stars")
-                                    else ""
-                                )
-                                + (
-                                    f"\n  • Topics: {', '.join(repo_meta.get('topics') or [])[:120]}"
-                                    if repo_meta.get("topics")
-                                    else ""
-                                )
-                                + (
-                                    f"\n  • URL: {repo_meta.get('url')}"
-                                    if repo_meta.get("url")
-                                    else ""
-                                )
-                            ).strip(),
-                            "repo": repo_meta,
-                        }
-                    )
-                except subprocess.TimeoutExpired:
-                    return self._json({"error": "graphify timeout"}, status=504)
-                except Exception as e:
-                    return self._json({"error": str(e)}, status=500)
-
-            if self.path.startswith("/api/crg/"):
-                try:
-                    slug = urllib.parse.unquote(
-                        self.path[len("/api/crg/") :]
-                    ).strip("/")
-                    owner_repo = slug
-                    if "/" not in owner_repo:
-                        idx = _load_repo_index()
-                        if slug in idx:
-                            owner_repo = idx[slug].get("name", "")
-                    if "/" not in owner_repo:
-                        local = detect_local_skills()
-                        for s, meta in (local.get("skills") or {}).items():
-                            if s == slug:
-                                if meta.get("url"):
-                                    owner_repo = _repo_slug_from_url(meta["url"])
-                                else:
-                                    owner_repo = f"local/{slug}"
-                                break
-                    if "/" not in owner_repo:
-                        return self._json(
-                            {"error": f"unknown skill: {slug}"}, status=404
-                        )
-                    owner, repo = owner_repo.split("/", 1)
-                    candidates = [
-                        core.SKILLS_CACHE / f"{owner}__{repo}",
-                        core.SKILLS_CACHE / repo,
-                        Path.home() / ".claude" / "skills" / repo,
-                        Path.home() / ".codex" / "skills" / repo,
-                    ]
-                    skill_dir = next(
-                        (p for p in candidates if p.exists()), None
-                    )
-                    if not skill_dir:
-                        return self._json(
-                            {"error": f"skill {owner_repo} not installed locally"},
-                            status=404,
-                        )
-                    r = subprocess.run(
-                        ["code-review-graph", "status"],
-                        cwd=str(skill_dir),
-                        capture_output=True,
-                        text=True,
-                        timeout=30,
-                    )
-                    if r.returncode == 0 and r.stdout.strip():
-                        return self._json(
-                            {
-                                "ok": True,
-                                "skill": owner_repo,
-                                "source": "crg",
-                                "stats": r.stdout.strip(),
-                            }
-                        )
-                    # ponytail: graceful — CRG needs a built graph; if status fails (no
-                    # graph yet), suggest the build step in the response.
-                    return self._json(
-                        {
-                            "ok": True,
-                            "skill": owner_repo,
-                            "source": "metadata",
-                            "stats": "",
-                            "note": (
-                                "此 skill 尚未建立 CRG 图谱。运行 "
-                                f"`cd {skill_dir} && code-review-graph build` 后重试。"
-                                if r.stderr
-                                else ""
-                            ),
-                            "warnings": r.stderr.strip()[:300] if r.stderr else "",
-                        }
-                    )
-                except subprocess.TimeoutExpired:
-                    return self._json({"error": "crg timeout"}, status=504)
-                except Exception as e:
-                    return self._json({"error": str(e)}, status=500)
-
             # ponytail: 非 /api 的 GET → 托管 frontend/dist（`radar.py web` 一键开浏览器即用）
             self._serve_static()
 
@@ -1697,25 +1449,6 @@ def serve(port=8765):
                 except Exception as e:
                     self._json({"ok": False, "error": str(e)}, status=400)
                 return
-            if self.path == "/api/local/replace":
-                try:
-                    body = self._read_body()
-                    old_name = body.get("old", "").strip()
-                    new_name = body.get("new", "").strip()
-                    new_url = body.get("url", "").strip()
-                    if not old_name or not new_name:
-                        raise ValueError("old and new are required")
-                    result = replace_skill(old_name, new_name, new_url)
-                    self._json(
-                        {
-                            "ok": True,
-                            "result": result,
-                            "message": f"已用 {new_name} 替换 {old_name}",
-                        }
-                    )
-                except Exception as e:
-                    self._json({"ok": False, "error": str(e)}, status=400)
-                return
             if self.path == "/api/install":
                 try:
                     body = self._read_body()
@@ -1859,21 +1592,6 @@ def serve(port=8765):
                 except Exception as e:
                     self._json({"ok": False, "error": str(e)}, status=400)
                 return
-            if self.path == "/api/install-cli":
-                try:
-                    body = self._read_body()
-                    name = body.get("name", "").strip()
-                    command = body.get("command", "").strip()
-                    path = install_cli_wrapper(name, command)
-                    self._json(
-                        {"ok": True, "message": f"已创建 /{name} 命令", "path": path}
-                    )
-                except Exception as e:
-                    self._json({"ok": False, "error": str(e)}, status=400)
-                return
-            # ponytail: 2026-09 — 本机 tab 核心端点。
-            # /api/upgrade?name=owner/repo: 单个 skill 升级(同步返,前端 toast)。
-            # /api/upgrade-all: 批量升级,后台 Popen(因为 ls-remote 慢),前端轮询 /api/install/status。
             if self.path == "/api/upgrade" or self.path.startswith("/api/upgrade?"):
                 try:
                     from radar_pkg.install import upgrade_one
@@ -1934,19 +1652,6 @@ def serve(port=8765):
                     self._json({"ok": True, "started": True,
                                 "total": n_up,
                                 "message": f"开始升级 {n_up} 个 skill"})
-                except Exception as e:
-                    self._json({"ok": False, "error": str(e)}, status=400)
-                return
-            if self.path == "/api/local/origin":
-                try:
-                    body = self._read_body()
-                    kind = body.get("kind", "").strip()
-                    name = body.get("name", "").strip()
-                    url = body.get("url", "").strip()
-                    desc_zh = body.get("desc_zh", "").strip()
-                    desc_en = body.get("desc_en", "").strip()
-                    entry = set_capability_origin(kind, name, url, desc_zh, desc_en)
-                    self._json({"ok": True, "entry": entry})
                 except Exception as e:
                     self._json({"ok": False, "error": str(e)}, status=400)
                 return
@@ -2195,7 +1900,7 @@ def serve(port=8765):
         # ponytail: machine-parseable port line for dev.cjs — keep the format stable.
         print(f"[serve-port] {actual_port}", flush=True)
         print(
-            f"[serve] {url}  (loopback only · API: /api/data /api/local /api/top /api/install /api/crawl /api/llm/summarize /api/llm/status · Ctrl-C to stop)"
+            f"[serve] {url}  (loopback only · API: /api/data /api/search /api/local /api/install /api/crawl /api/llm/summarize /api/llm/status · Ctrl-C to stop)"
         )
         try:
             httpd.serve_forever()

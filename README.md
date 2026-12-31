@@ -38,7 +38,7 @@ cd ~/lodestone
 python3 -m pip install -r requirements.txt        # only pg8000, for Postgres mode
 (cd frontend && npm install --no-audit --no-fund)  # React 19 + Vite 6 UI
 cp .env.example .env                               # optional: fill in what you use
-./radar.py crawl                                   # ~3–5 min: fetch, translate, store
+./radar.py crawl                                   # ~3–5 min: fetch, filter, store
 ./radar.py web                                     # serve on 127.0.0.1:8765 + open browser
 ```
 
@@ -148,11 +148,11 @@ sources/         7 fetchers (GitHub, HF models/spaces, MCP, arXiv, awesome, HN)
 scrapers/        4-engine tiered fetch ladder, config-driven allowlist
 radar_pkg/       core crawl, match, detect, install, LLM analysis, serve
 db/              Postgres schema + pg8000 adapter, JSON fallback
-frontend/        React 19 + Vite 6 + Tailwind v4 dashboard (5 views)
-radar.py         CLI facade: crawl | serve | web | today | summarize | restart
+frontend/        React 19 + Vite 6 + Tailwind v4 dashboard (6 tabs: hot, trending, categories, local, stats, search)
+radar.py         CLI facade: crawl | serve | web | today | summarize | restart | mcp
 ```
 
-The flow: `crawl` fans out to the seven sources → AI filter and dedupe → `SKILL.md` probe → README cache → upsert into Postgres (or JSON) → `/api/data`, `/api/top`, `/api/gain` serve the snapshot → the dashboard renders it. Every fetch goes through the engine ladder in `config.toml [orchestrator].priority`, which is the only allowlist.
+The flow: `crawl` fans out to the seven sources → AI filter and dedupe → `SKILL.md` probe → README cache → upsert into Postgres (or JSON) → `/api/data`, `/api/search`, `/api/gain` serve the snapshot → the dashboard renders it. Every fetch goes through the engine ladder in `config.toml [orchestrator].priority`, which is the only allowlist.
 
 ## Deploy
 

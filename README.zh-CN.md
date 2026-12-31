@@ -38,7 +38,7 @@ cd ~/lodestone
 python3 -m pip install -r requirements.txt        # 只有 pg8000，用于 Postgres 模式
 (cd frontend && npm install --no-audit --no-fund)  # React 19 + Vite 6 前端
 cp .env.example .env                               # 可选：填你要用的变量
-./radar.py crawl                                   # 约 3–5 分钟：抓取、翻译、入库
+./radar.py crawl                                   # 约 3–5 分钟：抓取、过滤、入库
 ./radar.py web                                     # 起在 127.0.0.1:8765 并打开浏览器
 ```
 
@@ -148,11 +148,11 @@ sources/         7 个抓取器（GitHub、HF models/spaces、MCP、arXiv、awes
 scrapers/        4 引擎分级取页阶梯，配置驱动的白名单
 radar_pkg/       核心 crawl、match、detect、install、LLM 分析、serve
 db/              Postgres schema + pg8000 适配，JSON 回退
-frontend/        React 19 + Vite 6 + Tailwind v4 仪表盘（5 个视图）
-radar.py         CLI 门面：crawl | serve | web | today | summarize | restart
+frontend/        React 19 + Vite 6 + Tailwind v4 仪表盘（6 个标签页：热门 / 趋势 / 分类 / 本机 / 统计 / 搜索）
+radar.py         CLI 门面：crawl | serve | web | today | summarize | restart | mcp
 ```
 
-数据流：`crawl` 扇出到七个源 → AI 过滤与去重 → `SKILL.md` 探测 → README 缓存 → upsert 进 Postgres（或 JSON）→ `/api/data`、`/api/top`、`/api/gain` 提供快照 → 前端渲染。所有抓取都走 `config.toml [orchestrator].priority` 的引擎阶梯，那是唯一白名单。
+数据流：`crawl` 扇出到七个源 → AI 过滤与去重 → `SKILL.md` 探测 → README 缓存 → upsert 进 Postgres（或 JSON）→ `/api/data`、`/api/search`、`/api/gain` 提供快照 → 前端渲染。所有抓取都走 `config.toml [orchestrator].priority` 的引擎阶梯，那是唯一白名单。
 
 ## 部署
 

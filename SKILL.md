@@ -146,7 +146,7 @@ httpx → cloudscraper → playwright_stealth → jina（本地轻 → 本地重
 
 ## 数据存储（Postgres 优先）
 
-- **PG 模式**（`pip install pg8000` + `.env` 配置）：表 `repos` / `repo_categories` / `repo_stars_history` / `crawl_log`（含 `queries_zh` 字段、`scrapers_failed` 数据质量字段）。首次 crawl 自动建库建表。
+- **PG 模式**（`pip install pg8000` + `.env` 配置）：表 `repos` / `repo_categories` / `repo_stars_history` / `crawl_log`（含 `queries_failed` 数据质量字段）。首次 crawl 自动建库建表。
 - **JSON 回退**（无 pg8000 或 PG 不可达）：写 `data/latest.json`，`serve`/`today` 自动回退读取。
 - 凭据放 `.env`（参照 `.env.example`），**不进 git**。
 

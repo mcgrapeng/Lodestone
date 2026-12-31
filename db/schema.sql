@@ -100,3 +100,42 @@ WHERE a.repo_name = b.repo_name
 UPDATE repo_stars_history
 SET snapshot_at = date_trunc('day', snapshot_at)
 WHERE snapshot_at <> date_trunc('day', snapshot_at);
+
+-- ─────────────────────────────────────────
+-- 2026-12: full-text search for /api/search.
+--
+-- A generated column cannot reference `topics` (array_to_string is STABLE, and
+-- PostgreSQL requires IMMUTABLE in generation expressions), so the tsvector is
+-- maintained by a BEFORE trigger instead. `simple` is the config on purpose:
+-- it needs no dictionary files and keeps Chinese terms as single tokens; the
+-- query layer ALSO runs ILIKE, because `simple` does not segment Chinese
+-- substrings (verified on PG16).
+ALTER TABLE repos ADD COLUMN IF NOT EXISTS search_tsv tsvector;
+
+CREATE OR REPLACE FUNCTION lodestone_search_tsv(
+  p_name text, p_description text, p_desc_zh text, p_topics text[]
+) RETURNS tsvector LANGUAGE sql IMMUTABLE AS $$
+  SELECT setweight(to_tsvector('simple', coalesce(p_name, '')), 'A')
+      || setweight(to_tsvector('simple', coalesce(p_description, '')), 'B')
+      || setweight(to_tsvector('simple', coalesce(p_desc_zh, '')), 'B')
+      || setweight(to_tsvector('simple', coalesce(array_to_string(p_topics, ' '), '')), 'C')
+$$;
+
+CREATE OR REPLACE FUNCTION lodestone_search_tsv_trigger() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  NEW.search_tsv := lodestone_search_tsv(NEW.name, NEW.description, NEW.desc_zh, NEW.topics);
+  RETURN NEW;
+END
+$$;
+
+DROP TRIGGER IF EXISTS trg_lodestone_search_tsv ON repos;
+CREATE TRIGGER trg_lodestone_search_tsv
+  BEFORE INSERT OR UPDATE OF name, description, desc_zh, topics ON repos
+  FOR EACH ROW EXECUTE FUNCTION lodestone_search_tsv_trigger();
+
+CREATE INDEX IF NOT EXISTS idx_repos_search_tsv ON repos USING GIN(search_tsv);
+
+-- backfill rows written before the trigger existed (idempotent)
+UPDATE repos
+SET search_tsv = lodestone_search_tsv(name, description, desc_zh, topics)
+WHERE search_tsv IS NULL;

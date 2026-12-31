@@ -3,14 +3,6 @@
 import json
 from typing import Iterable
 
-# ponytail: int IDs serve double duty as default sort column for /api/top
-_TOP_SORT_SQL = {
-    "stars": "stars DESC",
-    "recent": "pushed_at DESC NULLS LAST, stars DESC",
-    "name": "name ASC",
-}
-
-
 def _cols(cur):
     """pg8000 returns description tuples — extract column names from index 0."""
     return [d[0] for d in cur.description] if cur.description else []
@@ -141,43 +133,6 @@ def snapshot_stars(conn, repo_names: list[str]):
         (repo_names,),
     )
     return cur.rowcount or 0
-
-
-def query_top_5k(conn, page: int = 1, size: int = 12, sort: str = "stars"):
-    """Paginate the top tier: AI-relevant repos with >= 1000 stars regardless of category.
-    ponytail: previously gated by `best_category IS NULL` which hid 100k-star projects like
-    openai/codex. Lowered 5000 → 1000 to surface lidge-jun/opencodex (1295⭐) and similar.
-    Manual-seeded low-star repos stay in DB (maintained by MANUAL_SEED_REPOS in radar.py)
-    but do NOT bypass the star gate here — putting 0⭐ repos in a "5k+ 顶级" view is
-    confusing for users."""
-    sort_sql = _TOP_SORT_SQL.get(sort, _TOP_SORT_SQL["stars"])
-    offset = max(0, (page - 1) * size)
-    cur = conn.cursor()
-    cur.execute("SELECT COUNT(*) FROM repos WHERE is_ai_relevant AND stars >= 1000")
-    total = cur.fetchone()[0]
-    cur.execute(
-        f"""
-        SELECT name, url, description, desc_zh, stars, forks, lang, topics,
-               pushed_at, updated_at, trending, first_seen_at, stars_today,
-               is_skill,
-               summary_sections_json AS summary_sections,
-               analysis_5d_json AS analysis_5d
-        FROM repos
-        WHERE is_ai_relevant AND stars >= 1000
-        ORDER BY {sort_sql}
-        LIMIT %s OFFSET %s
-    """,
-        (size, offset),
-    )
-    repos = [d | {"local_installed": False} for d in _dicts(cur)]
-    return {
-        "repos": repos,
-        "total": total,
-        "page": page,
-        "size": size,
-        "pages": max(1, (total + size - 1) // size),
-        "sort": sort,
-    }
 
 
 def query_all_repos_for_summarize(conn):
@@ -386,3 +341,64 @@ def query_repo_history(conn, name: str, days: int = 90) -> list[dict]:
         (name, int(days)),
     )
     return _dicts(cur)
+
+
+def query_search(conn, q: str, limit: int = 30, offset: int = 0) -> dict:
+    """Full-text + substring search over the repo table.
+
+    Two arms because PostgreSQL's `simple` config does not segment Chinese:
+      - tsvector @@ websearch_to_tsquery('simple', q)   (English terms, ranked)
+      - name/description/desc_zh ILIKE %q%              (Chinese substrings)
+    Rows matching both sort first (rank, then stars). An empty query returns
+    an empty result instead of the whole table.
+    """
+    q = (q or "").strip()
+    if not q:
+        return {"repos": [], "total": 0, "q": ""}
+    like = f"%{q}%"
+    cur = conn.cursor()
+    cur.execute(
+        """
+        SELECT COUNT(*) FROM repos
+        WHERE is_ai_relevant AND (
+          search_tsv @@ websearch_to_tsquery('simple', %s)
+          OR name ILIKE %s OR description ILIKE %s OR desc_zh ILIKE %s
+          OR coalesce(array_to_string(topics, ' '), '') ILIKE %s
+        )
+        """,
+        (q, like, like, like, like),
+    )
+    total = cur.fetchone()[0]
+    cur.execute(
+        """
+        SELECT name, url, description, desc_zh, stars, forks, lang, topics,
+               pushed_at, updated_at, trending, first_seen_at, stars_today,
+               is_skill, best_category,
+               summary_sections_json AS summary_sections,
+               analysis_5d_json AS analysis_5d,
+               GREATEST(
+                 ts_rank(search_tsv, websearch_to_tsquery('simple', %s)),
+                 CASE WHEN name ILIKE %s THEN 0.9
+                      WHEN desc_zh ILIKE %s THEN 0.6
+                      WHEN description ILIKE %s THEN 0.5
+                      ELSE 0 END
+               ) AS search_rank
+        FROM repos
+        WHERE is_ai_relevant AND (
+          search_tsv @@ websearch_to_tsquery('simple', %s)
+          OR name ILIKE %s OR description ILIKE %s OR desc_zh ILIKE %s
+          OR coalesce(array_to_string(topics, ' '), '') ILIKE %s
+        )
+        ORDER BY search_rank DESC, stars DESC
+        LIMIT %s OFFSET %s
+        """,
+        (q, like, like, like, q, like, like, like, like, int(limit), int(offset)),
+    )
+    rows = [d | {"local_installed": False} for d in _dicts(cur)]
+    return {
+        "repos": rows,
+        "total": total,
+        "q": q,
+        "limit": int(limit),
+        "offset": int(offset),
+    }
