@@ -53,8 +53,9 @@ def fixup(md_html: str, doc_id: str) -> str:
 
     # Rewrite cross-doc .md links to anchors within the same preview
     md_html = re.sub(r'href="README\.md#', f'href="#readme/', md_html)
-    md_html = re.sub(r'href="安装说明\.md#', f'href="#install/', md_html)
-    md_html = re.sub(r'href="使用手册\.md#', f'href="#manual/', md_html)
+    md_html = re.sub(r'href="README\.zh-CN\.md#', f'href="#readme/', md_html)
+    md_html = re.sub(r'href="(?:docs/zh/)?安装说明\.md#', f'href="#install/', md_html)
+    md_html = re.sub(r'href="(?:docs/zh/)?使用手册\.md#', f'href="#manual/', md_html)
     md_html = re.sub(r'href="SKILL\.md"', f'href="#skill"', md_html)
     return md_html
 
@@ -86,8 +87,8 @@ LOGO_PATH = "../logo.svg"  # from docs/preview/ → docs/logo.svg
 
 
 README_MD = (DOCS / "README.md").read_text()
-INSTALL_MD = (DOCS / "安装说明.md").read_text()
-MANUAL_MD = (DOCS / "使用手册.md").read_text()
+INSTALL_MD = (DOCS / "docs" / "zh" / "安装说明.md").read_text()
+MANUAL_MD = (DOCS / "docs" / "zh" / "使用手册.md").read_text()
 
 # Logo SVG for inline embedding
 LOGO_SVG = (DOCS / "docs" / "logo.svg").read_text()
@@ -339,7 +340,7 @@ def build_html() -> str:
 <header class="site-header">
   {LOGO_IMG}
   <h1>Lodestone · 文档预览</h1>
-  <p>完整文档嵌入到 GitHub 仓库根（README.md / 安装说明.md / 使用手册.md）。本预览页用 mistune 渲染，挂本地 server 即可访问。</p>
+  <p>完整文档嵌入自 README.md / README.zh-CN.md / docs/zh/安装说明.md / docs/zh/使用手册.md。本预览页用 mistune 渲染，挂本地 server 即可访问。</p>
 </header>
 
 {NAV}

@@ -1,189 +1,172 @@
-<img src="docs/logo.svg" alt="Lodestone · 磁石 · 你的 AI 工程师罗盘" width="540">
-
-# ⚡ Lodestone
-
-**每天 5 分钟，给 AI 工程师一份"现在值得关注"清单。**
-
-> 把 GitHub、HuggingFace、MCP Registry、arXiv、awesome 列表、HackerNews 七个数据洋流汇成一张中文友好仪表盘——按 27 个用途分类，不刷十几个 RSS。
-
-<p>
-  <img src="docs/screenshots/dashboard-hot.png" alt="仪表盘 · 热门 · 1,195 仓库 · 40 卡片 · 含已装/Trending 徽标" width="800">
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/readme-header-dark.svg">
+    <img src="docs/readme-header-light.svg" alt="Lodestone. Your compass for AI tooling." width="640">
+  </picture>
 </p>
 
----
+<p align="center">
+  <a href="https://github.com/mcgrapeng/Lodestone/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/mcgrapeng/Lodestone/ci.yml?branch=master&style=for-the-badge&labelColor=0B0E13&color=2EA043"></a>
+  <img alt="Python 3.10+" src="https://img.shields.io/badge/python-3.10%2B-3A78FF?style=for-the-badge&logo=python&logoColor=white&labelColor=0B0E13">
+  <img alt="Node 18+" src="https://img.shields.io/badge/node-18%2B-5FA04E?style=for-the-badge&logo=nodedotjs&logoColor=white&labelColor=0B0E13">
+  <a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/github/license/mcgrapeng/Lodestone?style=for-the-badge&labelColor=0B0E13&color=0E9FD8"></a>
+</p>
 
-## 🧭 数据怎么流
+<p align="center"><b>English</b> · <a href="README.zh-CN.md">中文（简体）</a></p>
 
-```
-            4 数据洋流                        4 级爬虫兜底
-                                                   ┌─ httpx ─── 多数直接命中
-  GitHub   ──┐                                  ├─ cloudscraper ── 破 Cloudflare
-  HuggingFace ─┼─→ 抓 · 去重 · AI 过滤 ──→ 仪表盘 ──┤
-  MCP Reg    ─┤                                  ├─ playwright_stealth ── 真浏览器
-  arXiv      ─┘                                  └─ jina ── 本地 IP 被封换出口
-                   ↓
-               Postgres（推荐）/ JSON 回退
-                   ↓
-               ┌─ 卡片墙：hot / trending / 分类 / 24h 星增
-               ├─ 5 桶详情：是什么 / 能干什么 / 解决什么问题 / 同类 / 何时选它
-               └─ 一键装为 skill（仓库根有 SKILL.md 时）
-```
+# Lodestone
 
-GitHub 抗爬时其他 6 个源照常工作——你不会"今天啥都看不到"。
+**A self-hosted radar that tells you which AI repos, models and skills are worth your next five minutes — and why.**
 
----
+It reads seven sources, sorts them into 27 categories, and installs skill-ready repos into Claude Code, Codex and opencode in one click. No SaaS, no account, no telemetry. It runs on `127.0.0.1`, stores its data in Postgres (or a JSON file), and starts with one command.
 
-## 🚀 30 秒上手
+[Install](#install) · [Quick start](#quick-start) · [Screens](#screens) · [The idea](#the-idea) · [What it does](#what-it-does) · [How it compares](#how-it-compares) · [Security](#security) · [Architecture](#architecture) · [Development](#development) · [Contributing](#contributing)
+
+<p align="center">
+  <img src="docs/screenshots/dashboard-hot.png" width="800" alt="The Hot view: 1,195 repos aggregated, four stat cards, a card wall with installed and trending badges, sorted by stars.">
+</p>
+
+> **Optional LLM analysis sends repo names, descriptions and README excerpts to the model you configure**, and that endpoint may be a public API. Without a model configured, Lodestone is a plain local dashboard.
+
+## Install
+
+Requirements: Python 3.10+, Node 18+, git, and the `gh` CLI signed in (`gh auth login`). macOS or Linux.
 
 ```bash
-git clone <仓库> ~/lodestone && cd ~/lodestone
-./radar.py crawl                  # ~5 分钟：抓 + 翻译 + 入库
-./radar.py web                    # 后台起 serve + 自动开浏览器 → http://127.0.0.1:8765
+git clone https://github.com/mcgrapeng/Lodestone.git ~/lodestone
+cd ~/lodestone
+python3 -m pip install -r requirements.txt        # only pg8000, for Postgres mode
+(cd frontend && npm install --no-audit --no-fund)  # React 19 + Vite 6 UI
+cp .env.example .env                               # optional: fill in what you use
+./radar.py crawl                                   # ~3–5 min: fetch, translate, store
+./radar.py web                                     # serve on 127.0.0.1:8765 + open browser
 ```
 
-要不要装成 Claude Code 的 `/yz-ai` 命令？一行：
+Want the `/yz-ai` slash command in Claude Code, Codex, opencode or EasyCode?
 
 ```bash
-./install.sh install              # 软链接到 ~/.claude/skills/yz-ai
+./install.sh install     # symlink this repo into each CLI's skills directory
+./install.sh status      # verify
 ```
 
-完全退出 Claude Code 再重开。说"刷一下 AI 雷达"就能用。
-
----
-
-## 📸 4 个视图
-
-### 热门 · 仪表盘主视图
-
-仪表盘默认视图——1,195 仓库聚合，按 27 个分类全自动分流。**已装**(本地有这个 skill)+ **Trending**(本日新增)徽标告诉你哪些值得装、哪些是新晋热门。
-
-<p>
-  <img src="docs/screenshots/dashboard-hot.png" alt="热门视图：1,195 仓库、4 个 stat 卡片、按⭐星标/热度/存量排序" width="800">
-</p>
-
-### 趋势 · GitHub Trending 24h 星增
-
-每天从 GitHub Trending 拉 25 条，按 24h 星增量排序。**+1.1k** = 24 小时新增的 star 数。Trending 标签 = 在多个来源都登榜。
-
-<p>
-  <img src="docs/screenshots/dashboard-trending.png" alt="趋势视图：GitHub 当日 Trending 14 卡片,按 24h 星增排序" width="800">
-</p>
-
-### 分类 · 27 个用途分流浏览
-
-左侧 27 个分类下拉（AI Agent / RAG / LLM / IDE / MCP / Voice / ...）按仓库数排序。右侧是当前选中分类的卡片墙，支持按星标/最近更新排序，按来源过滤。
-
-<p>
-  <img src="docs/screenshots/dashboard-categories.png" alt="分类视图：左侧 27 个分类,右侧 AI Agent & Skills 分类下的 30/30 repos" width="800">
-</p>
-
-### 统计 · 生态分布
-
-按编程语言和热门 topic 看整个生态的分布。`Python · 465 仓库 · ⭐10.6M` 这种数字告诉你哪里是主流、哪里是边缘。
-
-<p>
-  <img src="docs/screenshots/dashboard-stats.png" alt="统计视图：编程语言 + 热门主题 分布气泡图" width="800">
-</p>
-
----
-
-## 🎯 写给谁 / 解决什么
-
-**主要用户**：AI 应用工程师，每天 5 分钟扫"现在出了什么值得关注的新东西"。
-
-**解决的问题**（这些是真实痛点）：
-
-| 痛点 | 为什么 |
-|------|--------|
-| GitHub Trending 一天 25 条，只有 ~5 条跟 AI 有关 | Trending 不分主题，要人工过滤 |
-| HuggingFace 首页不主动推新模型 | 要主动浏览 + 看 trending |
-| MCP 协议刚起步，没有"热门 MCP server"榜 | 官方 registry 是 raw JSON，自己读累 |
-| arXiv 一天 100+ AI 论文 | 没人有空逐条翻 |
-
-## 🌊 5 个数据源覆盖什么
-
-| 源 | 抓什么 | 为什么不能少 |
-|---|--------|-----------|
-| **GitHub** | 主流开源 AI 项目 | 90% 的 AI 工具在这 |
-| **HuggingFace Spaces** | 社区精选 AI demo | 跑得起来的比 README 更有用 |
-| **HuggingFace Models** | 模型权重排行 | 知道流行什么（Qwen / Llama / DeepSeek） |
-| **MCP Registry** | 官方 MCP server | MCP 协议生态入口 |
-| **arXiv** | 最新 AI 论文 | 模型还没出，论文先发 |
-
-GitHub 抗爬 → 其他 6 个源照常。**一个倒、其他不倒**。
-
----
-
-## ⚙️ 关键技术能力
-
-| 能力 | 怎么实现 |
-|------|--------|
-| **4 级爬虫 fallback** | httpx → cloudscraper → playwright_stealth → jina。日常只 httpx 在跑 |
-| **中文友好** | desc + README 自动翻译 + 结构化摘要 |
-| **Postgres + JSON 双模** | PG 优先（24h 星增、历史快照），PG 不可达回退 JSON |
-| **决策支持** | LLM 5 桶分析（是什么 / 痛点 / 同类 / 优缺 / 何时选），可选 Claude/GPT/Ollama |
-| **Skill 一键安装** | 探测 SKILL.md → 标记 is_skill → 卡片显示"装"按钮 |
-| **27 个分类** | Agent · RAG · LLM · IDE · MCP · Voice · 安全 · 机器人 · 论文 … |
-
----
-
-## 📚 文档导航
-
-| 你想看什么 | 跳到 |
-|----------|------|
-| 🚀 装好跑起来 | [安装说明](安装说明.md) |
-| 📖 命令清单 + 故障排查 + 加新数据源 | [使用手册](使用手册.md) |
-| 🤖 Claude Code 触发入口（`/yz-ai`） | [SKILL.md](../SKILL.md) |
-
----
-
-## 📦 技术栈
-
-- **后端**：Python 3.10+（stdlib + 可选 `pg8000`）
-- **数据库**：PostgreSQL（JSON 回退）
-- **爬虫**：4 引擎分级 fallback，stdlib + 可选依赖
-- **数据源**：7 个互补源（GitHub + HF × 2 + MCP + arXiv + awesome 列表 + HackerNews）
-- **前端**：React 19 + Vite 6 + Appica UI + Tailwind v4
-- **依赖**：`gh` CLI 已认证；中文 5 桶由宿主 LLM（`/lodestone`）回写；可选自动分析走 Claude / OpenAI / Ollama
-
----
-
-## 🚀 部署
-
-本地默认 `127.0.0.1:8765`（安全：API 能 `git clone` 你的 skill 目录，不暴露到内网）。
-
-服务器部署需 3 个改动（详见 [安装说明 § 部署](安装说明.md#部署到服务器)）：
+## Quick start
 
 ```bash
-# .env
-RADAR_HOST=0.0.0.0          # serve 监听外部接口（前面挂 nginx 做 TLS）
-LODESTONE_HOME=/var/lib/lodestone  # 数据缓存目录（多用户服务器场景）
-PGHOST=10.0.0.5             # PG 不在 localhost 时
+./radar.py crawl                       # pull all 7 sources into Postgres (JSON fallback)
+./radar.py today                       # terminal: top 15 + category overview
+./radar.py summarize                   # 5-bucket LLM analysis (needs a provider in Settings)
+./radar.py web                         # dashboard at http://127.0.0.1:8765
 ```
 
----
+The first crawl builds the database and schema automatically. Skip Postgres entirely and Lodestone falls back to `data/latest.json`.
 
-## 📄 License
+## Screens
 
-Apache-2.0 — see [LICENSE](../LICENSE).
+### Hot — the default view
 
-## ✍️ Authors
+Every crawled repo, split across 27 categories. **Installed** (it is on your machine) and **Trending** (new today) badges tell you what to act on — the screenshot at the top of this page is this view.
 
-Commit metadata 全部走 `Lodestone <noreply@lodestone.dev>`（开源 release 时 history rewrite 过）。
+### Trending — 24h star gain
 
-新贡献者建议这样配 git 身份保持一致：
+Pulled from GitHub Trending and ordered by 24-hour star delta, with a **Trending** label when a repo appears in several sources.
+
+<p>
+  <img src="docs/screenshots/dashboard-trending.png" width="800" alt="Trending view: 14 cards ordered by 24h star delta.">
+</p>
+
+### Categories — 27 purpose buckets
+
+A sidebar of all 27 categories sorted by repo count; the card wall on the right, filterable by source.
+
+<p>
+  <img src="docs/screenshots/dashboard-cats.png" width="800" alt="Categories view: sidebar of categories, card wall for the selected one.">
+</p>
+
+### Stats — ecosystem distribution
+
+Languages and topics across the whole dataset.
+
+<p>
+  <img src="docs/screenshots/dashboard-stats.png" width="800" alt="Stats view: language and topic distribution.">
+</p>
+
+### Local — what is already on your machine
+
+Scans the skills directories of every supported CLI, matches them back to the radar, and flags what can be upgraded.
+
+<p>
+  <img src="docs/screenshots/dashboard-local.png" width="800" alt="Local tab: installed skills, commands and plugins across CLIs.">
+</p>
+
+## The idea
+
+GitHub Trending gives you 25 repos a day and forgets them. The HuggingFace front page does not push new models. The MCP registry is raw JSON. arXiv publishes 100+ papers a day. Watching all of that means opening a dozen tabs and manually filtering for "AI".
+
+Lodestone does the filtering once, per day, and leaves it on a dashboard:
+
+- **Seven sources, one list**: GitHub (GraphQL search + Trending), HuggingFace Models and Spaces, the official MCP Registry, arXiv, curated awesome-lists and HackerNews.
+- **27 purpose buckets**, from AI Agents to Doc Parsing, so you can look only at the lane you care about.
+- **Star velocity and a 24h gain board** from Postgres snapshots, not just absolute star counts.
+- **Chinese-first cards**: one-line summary, structured sections, and an optional five-bucket decision summary (what it is, what it solves, alternatives, pros/cons, when to pick it).
+- **One-click skill install**: repos that ship a `SKILL.md` are flagged and can be cloned into Claude Code, Codex, opencode or EasyCode.
+
+## What it does
+
+| Capability | How |
+|---|---|
+| 7-source crawl | GitHub GraphQL (204 queries batched) + HF ×2 + MCP registry + arXiv + awesome lists + HackerNews; any one source failing does not stop the rest |
+| 4-engine fetch ladder | `httpx` → `cloudscraper` → `playwright_stealth` → `jina`; each result passes a quality gate before escalation. Day to day only `httpx` runs |
+| AI filter | Topic and description matching, plus a finance/news blocklist to keep non-AI repos out |
+| Postgres + JSON | Snapshots and 24h star deltas in Postgres; `data/latest.json` as a zero-config fallback |
+| 5-bucket analysis | Optional, via Anthropic / OpenAI-compatible / Ollama configured in Settings; cached and incremental |
+| Skill install | Probes for `SKILL.md` at crawl time; installs by git clone and symlink; detects what is installed across CLI targets |
+
+## How it compares
+
+| | **Lodestone** | [agents-radar](https://github.com/duanyytop/agents-radar) | [discovery-one](https://github.com/bruceyan1028/discovery-one) | [TrendRadar](https://github.com/sansan0/TrendRadar) |
+|---|---|---|---|---|
+| Shape | Local dashboard + skill | Scheduled digest generator | AI intel workbench | Hot-topic monitor |
+| Self-hosted with a UI | ✅ | ❌ (Markdown/Pages) | ✅ | ✅ |
+| GitHub star velocity / 24h gains | ✅ | ❌ | ❌ | ❌ |
+| HuggingFace + MCP registry + arXiv | ✅ | partial | partial | ❌ |
+| SKILL.md detection and one-click install | ✅ | ❌ | ❌ | ❌ |
+| License | Apache-2.0 | MIT | MIT | GPL-3.0 |
+
+## Security
+
+- **Loopback by default.** `radar.py serve` binds `127.0.0.1`. To listen elsewhere set `RADAR_HOST=0.0.0.0`, which requires `RADAR_TOKEN` and a bearer header on every `/api/*` request — the server refuses to start non-loopback without it.
+- **Install is GitHub-only.** `/api/install` accepts `https://github.com/<owner>/<repo>` and nothing else; the server never shells out to git with arbitrary URLs.
+- **No telemetry, no accounts.** Everything lives in your `data/` directory and your Postgres.
+- **Optional LLM calls** go only to the provider you configure; repo text is the payload.
+
+## Architecture
+
+```
+sources/         7 fetchers (GitHub, HF models/spaces, MCP, arXiv, awesome, HN)
+scrapers/        4-engine tiered fetch ladder, config-driven allowlist
+radar_pkg/       core crawl, match, detect, install, LLM analysis, serve
+db/              Postgres schema + pg8000 adapter, JSON fallback
+frontend/        React 19 + Vite 6 + Tailwind v4 dashboard (5 views)
+radar.py         CLI facade: crawl | serve | web | today | summarize | restart
+```
+
+The flow: `crawl` fans out to the seven sources → AI filter and dedupe → `SKILL.md` probe → README cache → upsert into Postgres (or JSON) → `/api/data`, `/api/top`, `/api/gain` serve the snapshot → the dashboard renders it. Every fetch goes through the engine ladder in `config.toml [orchestrator].priority`, which is the only allowlist.
+
+## Development
 
 ```bash
-git config user.name "Your Name"
-git config user.email "you@example.com"
+python3 -m pytest -q                 # backend tests (Postgres-backed tests skip without PG)
+(cd frontend && npm run typecheck)   # TypeScript
+(cd frontend && npm run build)       # production bundle
+cd frontend && npm run dev           # Vite + proxied API on :5174
 ```
 
-(不强制特定邮箱——你用什么邮箱都行。)
+Layout: `radar_pkg/` holds the domain logic; `sources/` holds fetchers; `scrapers/` holds fetch engines; `tests/` holds the pytest suite. Chinese manuals live in [`docs/zh/`](docs/zh/): [安装说明](docs/zh/安装说明.md) and [使用手册](docs/zh/使用手册.md).
 
----
+## Contributing
 
-## 🔗 相关项目
+Issues and PRs welcome. Keep changes small, add a test where behavior changes, and run `pytest` + `npm run typecheck` before opening a PR.
 
-- [`opencode`](https://github.com/sst/opencode) — terminal-based AI coding harness (这个 skill 跑在它里面)
-- [`serena`](https://github.com/oraios/serena) — IDE-like semantic code retrieval (开发时用)
-- [Claude Code](https://claude.com/claude-code), [Codex CLI](https://github.com/openai/codex), [EasyCode](https://easycode.ai) — 其他支持的 runtime
+## License
+
+Apache-2.0 — see [LICENSE](LICENSE).

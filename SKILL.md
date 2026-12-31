@@ -1,6 +1,6 @@
 ---
 name: yz-ai
-description: 当用户想了解 GitHub + HuggingFace + MCP Registry + arXiv 上最新的 AI 工具/Skills/项目（如 superpowers、agent-memory、LangChain、Coze 等）时触发。Lodestone（命令 /lodestone）是发现主流 AI 工具的多源聚合平台 — 自动聚合 GitHub AI 趋势（GraphQL 批量搜索 + 4 引擎分级爬取）+ HuggingFace Trending（Spaces + Models）+ 官方 MCP Server Registry + arXiv 最新论文，按 20 个用途分类（Agent/RAG/代码生成/MCP/Voice/Security/Robotics/论文 等），生成中文友好仪表盘。**2026-09 P3 拆分：/lodestone 只触发「启动 serve + 爬取数据」，5 桶中文介绍改由用户在 Settings 配置好模型地址（Anthropic / OpenAI 兼容 / Ollama）后，在前端点「生成 5 桶分析」按钮手动触发**。这样不污染宿主 LLM 上下文、不烧用户额度、可重复增量跑。「lodestone」（磁石）：航海家用磁石导航 — 这个 skill 把 AI 工程师引到该用的人工工具上。触发短语：「/lodestone」「看看最新AI项目」「AI radar」「GitHub AI趋势」「刷一下AI雷达」「最近有什么火的AI项目」。
+description: 当用户想了解 GitHub + HuggingFace + MCP Registry + arXiv 上最新的 AI 工具/Skills/项目（如 superpowers、agent-memory、LangChain、Coze 等）时触发。Lodestone（命令 /lodestone）是发现主流 AI 工具的多源聚合平台 — 自动聚合 GitHub AI 趋势（GraphQL 批量搜索 + 4 引擎分级爬取）+ HuggingFace Trending（Spaces + Models）+ 官方 MCP Server Registry + arXiv 最新论文，按 27 个用途分类（Agent/RAG/代码生成/MCP/Voice/Security/Robotics/论文 等），生成中文友好仪表盘。**2026-09 P3 拆分：/lodestone 只触发「启动 serve + 爬取数据」，5 桶中文介绍改由用户在 Settings 配置好模型地址（Anthropic / OpenAI 兼容 / Ollama）后，在前端点「生成 5 桶分析」按钮手动触发**。这样不污染宿主 LLM 上下文、不烧用户额度、可重复增量跑。「lodestone」（磁石）：航海家用磁石导航 — 这个 skill 把 AI 工程师引到该用的人工工具上。触发短语：「/lodestone」「看看最新AI项目」「AI radar」「GitHub AI趋势」「刷一下AI雷达」「最近有什么火的AI项目」。
 allowed-tools: Bash, Read, Write, Edit
 ---
 
@@ -20,7 +20,7 @@ allowed-tools: Bash, Read, Write, Edit
 - 用户想看 superpowers 这种 skills 的最新同类项目
 - 用户想找最新的 MCP server / 浏览器代理 / 语音 agent 等细分赛道
 - 用户想看 HuggingFace 上今天最火的模型权重
-- 用户希望每张卡片都有 5 桶详细中文介绍（直接由宿主 LLM 生成，无外部 API key）
+- 用户希望每张卡片都有 5 桶详细中文介绍（在 Settings 里配好 Anthropic / OpenAI 兼容 / Ollama 后生成）
 
 ## `/lodestone` 命令流程
 
@@ -33,7 +33,7 @@ allowed-tools: Bash, Read, Write, Edit
    - 新 serve 大约 5s 内 listen 上 `/api/health`
 3. **触发爬取**：`POST http://127.0.0.1:8765/api/crawl`
    - 后端后台 spawn `radar.py crawl` 子进程（fire-and-forget,不阻塞 skill）
-   - 爬 5 个数据源（GitHub / HF Spaces / HF Models / MCP Registry / arXiv）+ 抓 README 缓存 + 入库到 PG（回退到 `data/latest.json`）
+   - 爬 7 个数据源（GitHub / HF Spaces / HF Models / MCP Registry / arXiv / awesome 列表 / HackerNews）+ 抓 README 缓存 + 入库到 PG（回退到 `data/latest.json`）
    - 约 5-8 分钟完成；skill 不等,告诉用户后即退出
 4. **告知用户下一步**（关键变化 — 2026-09 P3）：
    - 「**爬取已触发,请打开仪表盘配置模型地址**」
@@ -74,7 +74,7 @@ allowed-tools: Bash, Read, Write, Edit
 | 命令 | 作用 |
 |------|------|
 | `radar.py web [port]` | 一键仪表盘：检测到 serve 已在跑就直接开浏览器，否则后台拉起（detached）再开。幂等，重复执行无副作用 |
-| `radar.py crawl` | 拉取 GitHub（分类 + 5k 补捞 + trending + manual seed）+ HuggingFace Spaces + HuggingFace Models + MCP Registry → 抓 README → 写 Postgres（无 PG 时回退 `data/latest.json`）。**2026-09 P3:不再自动跑 LLM**，需要走 `--with-llm` |
+| `radar.py crawl` | 拉取 GitHub（分类 + 5k 补捞 + trending + manual seed）+ HuggingFace Spaces + HuggingFace Models + MCP Registry + arXiv + awesome 列表 + HackerNews → 抓 README → 写 Postgres（无 PG 时回退 `data/latest.json`）。**2026-09 P3:不再自动跑 LLM**，需要走 `--with-llm` |
 | `radar.py crawl --with-llm` | 同上 + 顺带跑 5 桶分析（旧行为兼容） |
 | `radar.py summarize` | 单独跑 LLM 5 桶分析（读 PG/JSON 已有 repos,用 settings.json 的 provider）。前端 Settings 抽屉按钮和 `/api/llm/summarize` 都调它 |
 | `radar.py today` | 终端打印 Top 15 + 分类概览（PG 优先，latest.json 回退） |
@@ -93,7 +93,7 @@ crawl / summarize 各持独立文件锁（`data/crawl.lock` / `data/summarize.lo
 | `/api/llm/summarize` | POST | 后台 spawn `radar.py summarize`,立即返 200 |
 | `/api/save_summary_batch` | POST | 老的宿主 LLM 路径 — items 数组一次写多张卡（与新 summarize 不冲突,作为可选手动路径保留） |
 
-## 数据源（5 个 — 互补且独立）
+## 数据源（7 个 — 互补且独立）
 
 | 源 | API | 价值 |
 |---|-----|------|
@@ -102,6 +102,8 @@ crawl / summarize 各持独立文件锁（`data/crawl.lock` / `data/summarize.lo
 | **HuggingFace Models Trending** | `api/models?sort=likes7d` | 模型权重排行（Qwen / Llama / DeepSeek） |
 | **MCP Server Registry** | `registry.modelcontextprotocol.io/v0/servers` | Model Context Protocol 官方注册表 |
 | **arXiv 论文** | `export.arxiv.org/api/query` | cs.AI / cs.CL / cs.LG 最新提交 |
+| **Awesome Lists** | GitHub raw README | 主流 AI 工具长尾 |
+| **HackerNews** | news.ycombinator.com | 带 GitHub 链接的新 AI 工具 |
 
 ## 27 个分类
 
@@ -140,14 +142,7 @@ crawl / summarize 各持独立文件锁（`data/crawl.lock` / `data/summarize.lo
 httpx → cloudscraper → playwright_stealth → jina（本地轻 → 本地重 → 云端），
 每级结果过质量门（长度 + bot 特征 + 页面结构标记），不过才升级更重的引擎 —
 日常爬取不启动浏览器。引擎清单见 `config.toml [orchestrator].priority`（唯一
-白名单，其余 10 个适配器停用但保留）。详细策略见 [使用手册 § 4](使用手册.md#4-爬虫引擎4-精选分级-fallback)。
-
-可选适配器（在 `scrapers/` 里有统一 `is_available()` + `scrape()` 接口，装上即
-可加入白名单启动）：
-
-- **firecrawl** — REST API（远程云端渲染），无需本地浏览器，最快
-- **crawl4ai** — 开源本地浏览器爬虫，`pip install crawl4ai && crawl4ai-setup`
-- **playwright** — Chromium 真浏览器，`pip install playwright && playwright install chromium`
+白名单）。详细策略见 [使用手册 § 4](docs/zh/使用手册.md#4-爬虫引擎4-精选分级-fallback)。
 
 ## 数据存储（Postgres 优先）
 
