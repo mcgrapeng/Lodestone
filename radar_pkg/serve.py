@@ -650,6 +650,10 @@ def serve(port=8765):
             if self.path.startswith("/api/") and self._auth_forbidden():
                 self._json({"ok": False, "error": "unauthorized: bearer token required"}, status=401)
                 return
+            # ponytail: 2027-01 — match routes on the path without the query string.
+            # `self.path == "/api/data"` never matched `/api/data?sort=velocity`,
+            # which made the server-side velocity sort dead code.
+            _path_only = urllib.parse.urlparse(self.path).path
             # ponytail: 2026-09 — /api/health 给 /yz:ai skill 用于探测 serve 存活。
             # 返回 {ok, port, pid, uptime_seconds} — skill 据此决定是否要 /api/restart 杀旧进程。
             # ponytail: 2026-09 — 提前 import core。下方 /api/install/status 等新端点
@@ -822,7 +826,7 @@ def serve(port=8765):
             # 杀掉当前端口的旧 serve 进程,启动新 detached serve,等就绪后返回.
             # 旧进程仍能继续响应本请求(200 返回后自杀).
             # /api/restart handler is in do_POST (state-changing op).
-            if self.path.startswith("/api/search"):
+            if _path_only == "/api/search":
                 parsed = urllib.parse.urlparse(self.path)
                 qs = urllib.parse.parse_qs(parsed.query)
                 q = (qs.get("q", [""])[0] or "").strip()[:120]
@@ -835,7 +839,7 @@ def serve(port=8765):
                 except ValueError:
                     offset = 0
                 return self._json(_search_payload(q, limit=limit, offset=offset))
-            if self.path == "/api/data":
+            if _path_only == "/api/data":
                 if db._DB_OK:
                     try:
                         conn = db.connect()
@@ -1163,7 +1167,7 @@ def serve(port=8765):
                     self._json({"error": str(e)}, status=500)
                 return
 
-            if self.path.startswith("/api/gain"):
+            if _path_only == "/api/gain":
                 parsed = urllib.parse.urlparse(self.path)
                 qs = urllib.parse.parse_qs(parsed.query)
                 try:
@@ -1235,20 +1239,30 @@ def serve(port=8765):
             # ponytail: 2026-12 — daily star history for the drawer sparkline.
             # JSON-only mode has no history (snapshots live in Postgres only),
             # so it answers with an empty list plus a note instead of 404.
-            if self.path.startswith("/api/repo/") and self.path.endswith("/history"):
+            # ponytail: 2027-01 — the frontend calls /api/repo/o/r/history?days=90,
+            # and `endswith("/history")` was False for every such URL, so the
+            # request fell through to _serve_static() and the drawer always got
+            # index.html instead of JSON.
+            if _path_only.startswith("/api/repo/") and _path_only.endswith("/history"):
                 slug = urllib.parse.unquote(
-                    self.path[len("/api/repo/") : -len("/history")]
+                    _path_only[len("/api/repo/") : -len("/history")]
                 ).strip("/")
                 if "/" not in slug:
                     return self._json({"error": "repo name must be owner/repo"}, status=400)
                 days = 90
-                parsed = urllib.parse.urlparse(self.path)
-                qs = urllib.parse.parse_qs(parsed.query)
+                qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
                 try:
                     days = min(365, max(7, int(qs.get("days", ["90"])[0])))
                 except ValueError:
                     pass
                 return self._json(_history_payload(slug, days))
+            # ponytail: 2027-01 — an unknown /api/* route must be a JSON 404, not
+            # the SPA's index.html with status 200 (the client then reports a JSON
+            # parse error instead of "not found").
+            if _path_only.startswith("/api/"):
+                return self._json(
+                    {"ok": False, "error": f"unknown endpoint: {_path_only}"}, status=404
+                )
             # ponytail: 非 /api 的 GET → 托管 frontend/dist（`radar.py web` 一键开浏览器即用）
             self._serve_static()
 
@@ -1885,6 +1899,11 @@ def serve(port=8765):
                     return self._json({"ok": True, "cancelled": True, "pid": pid})
                 except Exception as e:
                     return self._json({"ok": False, "error": str(e)}, status=500)
+            if urllib.parse.urlparse(self.path).path.startswith("/api/"):
+                return self._json(
+                    {"ok": False, "error": f"unknown endpoint: {urllib.parse.urlparse(self.path).path}"},
+                    status=404,
+                )
             self.send_error(404)
 
     # ponytail: bind host configurable via RADAR_HOST env (default 127.0.0.1).

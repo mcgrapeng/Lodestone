@@ -71,3 +71,68 @@ if __name__ == "__main__":
         fn()
         print(f"✓ {name}")
     print("\nAll tests passed.")
+
+
+# --------------------------------------------------------------------------
+# Route-level regression: the drawer requests /api/repo/<slug>/history?days=N.
+def test_history_route_matches_with_query_string():
+    """`endswith("/history")` was False for `...history?days=90`, so every request
+    fell through to the SPA fallback and returned index.html with status 200."""
+    import json
+    import os
+    import socket
+    import subprocess
+    import time
+    import urllib.error
+    import urllib.request
+
+    s = socket.socket()
+    s.bind(("127.0.0.1", 0))
+    port = s.getsockname()[1]
+    s.close()
+    env = os.environ.copy()
+    env["PYTHONPATH"] = str(Path(__file__).parent.parent)
+    env.pop("RADAR_HOST", None)
+    env["PGHOST"] = "127.0.0.1.9"  # unreachable → DB_OK False, JSON-only mode
+    proc = subprocess.Popen(
+        [sys.executable, "radar.py", "serve", str(port)],
+        cwd=str(Path(__file__).parent.parent),
+        env=env,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        start_new_session=True,
+    )
+    try:
+        deadline = time.time() + 5
+        while time.time() < deadline:
+            try:
+                with socket.create_connection(("127.0.0.1", port), timeout=0.2):
+                    break
+            except OSError:
+                time.sleep(0.1)
+        req = urllib.request.Request(
+            f"http://127.0.0.1:{port}/api/repo/owner/repo/history?days=30"
+        )
+        with urllib.request.urlopen(req, timeout=5) as r:
+            assert r.status == 200
+            ctype = r.headers.get("Content-Type", "")
+            body = json.loads(r.read().decode("utf-8"))
+        assert "application/json" in ctype, ctype
+        assert body.get("name") == "owner/repo"
+        assert body.get("has_data") is False
+        assert body.get("points") == []
+        # unknown /api route must be a JSON 404, never index.html
+        try:
+            urllib.request.urlopen(
+                urllib.request.Request(f"http://127.0.0.1:{port}/api/nope"), timeout=5
+            )
+            raise AssertionError("expected 404")
+        except urllib.error.HTTPError as e:
+            assert e.code == 404
+            assert "unknown endpoint" in json.loads(e.read().decode())["error"]
+    finally:
+        proc.terminate()
+        try:
+            proc.wait(timeout=5)
+        except Exception:
+            proc.kill()
