@@ -407,6 +407,21 @@ frontend/        React 19 + Vite 6 + Tailwind v4 dashboard (5 views)
 radar.py         CLI facade: crawl | serve | web | today | summarize | restart
 </code></pre>
 <p>The flow: <code>crawl</code> fans out to the seven sources → AI filter and dedupe → <code>SKILL.md</code> probe → README cache → upsert into Postgres (or JSON) → <code>/api/data</code>, <code>/api/top</code>, <code>/api/gain</code> serve the snapshot → the dashboard renders it. Every fetch goes through the engine ladder in <code>config.toml [orchestrator].priority</code>, which is the only allowlist.</p>
+<h2 id="deploy">Deploy</h2>
+<p><strong>Docker (single image, one port).</strong> The image builds the frontend and serves
+it from the same Python process on <code>:8765</code>.</p>
+<pre><code class="language-bash">cp .env.example .env          # set RADAR_TOKEN and GH_TOKEN
+docker compose up -d --build  # postgres + lodestone (+ a daily crawler service)
+open http://127.0.0.1:8765    # send Authorization: Bearer $RADAR_TOKEN
+</code></pre>
+<p>Non-loopback binds always need <code>RADAR_TOKEN</code> — <code>serve.py</code> refuses to start
+without it. The <code>crawler</code> service runs <code>radar.py crawl --notify</code> once a day;
+kick an immediate refresh with <code>docker compose run --rm crawler python3 radar.py crawl</code>.</p>
+<p><strong>uv (no container).</strong></p>
+<pre><code class="language-bash">uv pip install -r requirements.txt   # or: python3 -m pip install -r requirements.txt
+</code></pre>
+<p><strong>Bare metal / systemd.</strong> Set <code>RADAR_HOST=0.0.0.0</code>, <code>RADAR_TOKEN</code>, <code>PGHOST…</code>
+in <code>.env</code> and run <code>python3 radar.py serve 8765</code> under your supervisor.</p>
 <h2 id="development">Development</h2>
 <pre><code class="language-bash">python3 -m pytest -q                 # backend tests (Postgres-backed tests skip without PG)
 (cd frontend &amp;&amp; npm run typecheck)   # TypeScript
@@ -1043,7 +1058,7 @@ for r in d['hot_now'][:5]:
 </section>
 
 <footer class="site-footer">
-  <p>Lodestone · Apache-2.0 · 渲染时间 2026-12-31 15:11</p>
+  <p>Lodestone · Apache-2.0 · 渲染时间 2026-12-31 15:22</p>
   <p>Regenerate: <code>python3 scripts/render_preview.py</code> · Logo: <code>docs/logo.svg</code></p>
 </footer>
 
