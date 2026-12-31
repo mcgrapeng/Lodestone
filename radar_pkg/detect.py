@@ -72,6 +72,14 @@ def invalidate_local_scan():
         _local_scan_cache["ts"] = 0.0
         _local_scan_cache["data"] = None
 
+def _path_exists(p) -> bool:
+    """Path.exists() that never raises (sandboxed dirs raise PermissionError)."""
+    try:
+        return Path(p).exists()
+    except OSError:
+        return False
+
+
 def detect_local_skills(force: bool = False):
     """Scan all forms of installed Claude/Codex capabilities.
     Returns: {
@@ -98,7 +106,7 @@ def detect_local_skills(force: bool = False):
 
     # ponytail: build lookup from sidecar — covers installs not in latest.json
     by_origin = {"skills": {}, "commands": {}, "agents": {}, "plugins": {}}
-    if core.SKILL_ORIGINS.exists():
+    if _path_exists(core.SKILL_ORIGINS):
         try:
             data = json.loads(core.SKILL_ORIGINS.read_text())
             for kind in ("skills", "commands", "agents", "plugins"):
@@ -115,7 +123,7 @@ def detect_local_skills(force: bool = False):
     # 装到 opencode 的 ~250 个技能全部漏检)
     for label, path_expr in _SKILL_PLATFORM_PATHS.items():
         d = Path(path_expr).expanduser()
-        if not d.exists():
+        if not _path_exists(d):
             continue
         try:
             for entry in d.iterdir():
@@ -184,7 +192,7 @@ def detect_local_skills(force: bool = False):
                 Path(p).expanduser() for p in _SKILL_PLATFORM_PATHS.values()
             ]:
                 skill_md = skills_root / name / "SKILL.md"
-                if skill_md.exists():
+                if _path_exists(skill_md):
                     try:
                         text = skill_md.read_text()
                         m = FRONTMATTER_DESC.search(text)
@@ -207,7 +215,7 @@ def detect_local_skills(force: bool = False):
 
     # ponytail: Claude slash commands are *.md files (not subdirs) in commands/
     cmd_dir = Path.home() / ".claude" / "commands"
-    if cmd_dir.exists():
+    if _path_exists(cmd_dir):
         try:
             for f in cmd_dir.iterdir():
                 if f.suffix == ".md" and not f.name.startswith("."):
@@ -225,7 +233,7 @@ def detect_local_skills(force: bool = False):
 
     # ponytail: Claude subagent definitions are *.md files in agents/
     agent_dir = Path.home() / ".claude" / "agents"
-    if agent_dir.exists():
+    if _path_exists(agent_dir):
         try:
             for f in agent_dir.iterdir():
                 if f.suffix == ".md" and not f.name.startswith("."):
@@ -247,7 +255,7 @@ def detect_local_skills(force: bool = False):
     # installed — no need to maintain a hardcoded list.
     marketplace_urls: dict[str, str] = {}
     known_mp_file = Path.home() / ".claude" / "plugins" / "known_marketplaces.json"
-    if known_mp_file.exists():
+    if _path_exists(known_mp_file):
         try:
             mp_data = json.loads(known_mp_file.read_text())
             for mp_name, mp_info in (mp_data or {}).items():
@@ -269,7 +277,7 @@ def detect_local_skills(force: bool = False):
     enabled_set: set[str] = set()
     mcp_servers: list[str] = []
     settings_path = Path.home() / ".claude" / "settings.json"
-    if settings_path.exists():
+    if _path_exists(settings_path):
         try:
             _settings = json.loads(settings_path.read_text())
             for k, v in (_settings.get("enabledPlugins") or {}).items():
@@ -278,7 +286,7 @@ def detect_local_skills(force: bool = False):
             mcp_servers = sorted((_settings.get("mcpServers") or {}).keys())
         except (OSError, ValueError):
             pass
-    if plugins_file.exists():
+    if _path_exists(plugins_file):
         try:
             data = json.loads(plugins_file.read_text())
             for plugin_key, installs in (data.get("plugins") or {}).items():
@@ -325,20 +333,28 @@ def detect_local_skills(force: bool = False):
     # 「平台不支持 brew/cask」的明确信号——卡里只剩 uv/cargo。显式 sys.platform 守卫。
     if sys.platform == "darwin":
         # brew binaries (symbolic links under /opt/homebrew/bin)
+        # ponytail: both dirs can be unreadable (sandbox, restricted perms) —
+        # an OSError here must not abort the whole local scan.
         brew_bin = Path("/opt/homebrew/bin")
-        if brew_bin.exists():
-            out["clis"]["brew"] = sorted(
-                p.name
-                for p in brew_bin.iterdir()
-                if not p.name.startswith(".") and (p.is_file() or p.is_symlink())
-            )
+        try:
+            if _path_exists(brew_bin):
+                out["clis"]["brew"] = sorted(
+                    p.name
+                    for p in brew_bin.iterdir()
+                    if not p.name.startswith(".") and (p.is_file() or p.is_symlink())
+                )
+        except OSError:
+            pass
 
         # Homebrew cask GUI apps in /Applications
         apps_dir = Path("/Applications")
-        if apps_dir.exists():
-            out["clis"]["cask"] = sorted(
-                p.stem for p in apps_dir.iterdir() if p.suffix == ".app"
-            )
+        try:
+            if _path_exists(apps_dir):
+                out["clis"]["cask"] = sorted(
+                    p.stem for p in apps_dir.iterdir() if p.suffix == ".app"
+                )
+        except OSError:
+            pass
 
     # uv tools (parse `uv tool list` — first token per non-separator line)
     # 跨平台可用,不需要守卫
@@ -359,7 +375,7 @@ def detect_local_skills(force: bool = False):
 
     # cargo extensions (cargo-* binaries in ~/.cargo/bin)
     cargo_bin = Path.home() / ".cargo" / "bin"
-    if cargo_bin.exists():
+    if _path_exists(cargo_bin):
         out["clis"]["cargo"] = sorted(
             p.name for p in cargo_bin.iterdir() if p.name.startswith("cargo-")
         )
