@@ -126,6 +126,9 @@ def test_pg_search_matches_english_and_chinese():
             # topic array is searchable (ILIKE arm; simple config does not split it)
             assert [r["name"] for r in db.query_search(conn, "mcp")["repos"]] == ["owner/agent-kit"]
             assert db.query_search(conn, "zzz-nope")["total"] == 0
+            # LIKE metacharacters must be literal: "%" used to match every row.
+            assert db.query_search(conn, "%")["total"] == 0
+            assert db.query_search(conn, "_")["total"] == 0
             hit = db.query_search(conn, "agent")["repos"][0]
             assert hit["source"] == "gh_graphql"
             assert hit["desc"] == "A framework for autonomous agents"

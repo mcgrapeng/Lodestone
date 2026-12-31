@@ -214,7 +214,7 @@ def _search_payload(q: str, limit: int = 30, offset: int = 0) -> dict:
     return {"repos": [], "total": 0, "q": q, "limit": limit, "offset": offset, "source": "none"}
 
 
-def _gain_snapshot_payload(page: int, size: int) -> dict | None:
+def _gain_snapshot_payload(page: int, size: int, min_delta: int = 0) -> dict | None:
     """Compute the /api/gain payload from data/latest.json (JSON-only mode).
 
     Returns None when there is no snapshot file. Every row keeps its original
@@ -239,7 +239,10 @@ def _gain_snapshot_payload(page: int, size: int) -> dict | None:
             by_name[n] = r
     gainers = []
     for n, st in today_map.items():
-        if st <= 0:
+        # ponytail: 2027-01 — the PG path filters at min_delta (the frontend sends
+        # 50); this fallback ignored it, so the same request returned different
+        # sets depending on whether Postgres was reachable.
+        if st <= 0 or st < min_delta:
             continue
         rec = by_name.get(n) or {
             "name": n, "stars": 0, "topics": [], "description": "", "desc_zh": "", "lang": "—",
@@ -289,6 +292,7 @@ def _gain_snapshot_payload(page: int, size: int) -> dict | None:
         "size": size,
         "pages": max(1, (total + size - 1) // size),
         "range": "24h",
+        "min_delta": min_delta,
         "note": None,
     }
 
@@ -1229,7 +1233,7 @@ def serve(port=8765):
                 # Secondary source: any per-repo `stars_today` on hot_now / category entries.
                 # Tertiary fallback: recent_activity (pushed_at <7d proxy) so the tab is
                 # never empty when there's at least fresh data.
-                gain_snap = _gain_snapshot_payload(page, size)
+                gain_snap = _gain_snapshot_payload(page, size, min_delta)
                 if gain_snap is not None:
                     return self._json(gain_snap)
                 return self._json(

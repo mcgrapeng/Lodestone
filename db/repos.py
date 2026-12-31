@@ -363,7 +363,11 @@ def query_search(conn, q: str, limit: int = 30, offset: int = 0) -> dict:
     q = (q or "").strip()
     if not q:
         return {"repos": [], "total": 0, "q": ""}
-    like = f"%{q}%"
+    # ponytail: 2027-01 — escape LIKE metacharacters. A raw `%` or `_` in the
+    # query matched every row (searching for "%" returned the whole table);
+    # backslash is the escape char because PostgreSQL's default LIKE escape is `\`.
+    _escaped = q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    like = f"%{_escaped}%"
     cur = conn.cursor()
     cur.execute(
         """

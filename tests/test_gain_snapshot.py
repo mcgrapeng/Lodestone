@@ -68,6 +68,30 @@ def test_gain_rows_carry_per_cli_install_flags():
     assert "velocity_percentile" in r
 
 
+def test_gain_snapshot_honours_min_delta():
+    """PG filters gain rows at min_delta; the snapshot fallback ignored it, so the
+    same /api/gain request returned different sets depending on the backend."""
+    snap = {
+        "stars_today": {"owner/big": 120, "owner/small": 3, "owner/mid": 60},
+        "hot_now": [
+            {"name": "owner/big", "stars": 1000, "topics": []},
+            {"name": "owner/small", "stars": 10, "topics": []},
+            {"name": "owner/mid", "stars": 500, "topics": []},
+        ],
+        "categories": [],
+    }
+    with tempfile.TemporaryDirectory() as td:
+        _snap(td, snap)
+        with patch.object(serve, "DATA", Path(td)), patch.object(
+            serve.db, "_DB_OK", False
+        ), patch.object(serve, "detect_local_skills", return_value={"skills": {}}):
+            at50 = serve._gain_snapshot_payload(1, 24, min_delta=50)
+            at0 = serve._gain_snapshot_payload(1, 24, min_delta=0)
+    assert [g["name"] for g in at50["gainers"]] == ["owner/big", "owner/mid"]
+    assert at50["min_delta"] == 50
+    assert {g["name"] for g in at0["gainers"]} == {"owner/big", "owner/mid", "owner/small"}
+
+
 def test_gain_returns_none_without_snapshot():
     with tempfile.TemporaryDirectory() as td:
         with patch.object(serve, "DATA", Path(td)):
