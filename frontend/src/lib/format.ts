@@ -34,8 +34,3 @@ export function repoSlug(name: string): string {
 
 // ponytail: 2026-09 UI 回归 — categoryAccent(每分类彩色渐变)已删除,
 // 分类视觉统一 Appica monochrome token(侧边栏选中态用 primary)。
-
-export function isGithubSource(src: string | undefined): boolean {
-  if (!src) return false
-  return src.startsWith('github') || src === 'github_trending' || src === 'github_search_html'
-}

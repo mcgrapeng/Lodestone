@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { AnimatePresence, motion } from 'framer-motion'
+import { AnimatePresence, motion } from 'motion/react'
 import { Progress, BorderBeam, Button } from '@appica/ui-react'
 import { CheckCircle2, Sparkles, XCircle } from 'lucide-react'
 import { api } from '../lib/api'

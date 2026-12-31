@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { motion, AnimatePresence } from 'framer-motion'
+import { motion, AnimatePresence } from 'motion/react'
 import { CheckCircle2, XCircle, AlertCircle } from 'lucide-react'
 import { Progress } from '@appica/ui-react'
 import type { InstallStatus } from '../lib/types'

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { motion, AnimatePresence } from 'framer-motion'
+import { motion, AnimatePresence } from 'motion/react'
 import { Loader2, AlertCircle, RefreshCw, Sparkles } from 'lucide-react'
 import { Button, Progress } from '@appica/ui-react'
 import { api } from '../lib/api'

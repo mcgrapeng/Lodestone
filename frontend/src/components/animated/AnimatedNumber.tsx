@@ -4,7 +4,7 @@
 // 数字滚动 ≠ 槽机式翻转(那个用 NumberTicker)— 这个是整体 spring 平滑插值,
 // 适合大数字快速展示(不需按位)。
 
-import { animate, useReducedMotion } from 'framer-motion'
+import { animate, useReducedMotion } from 'motion/react'
 import { useEffect, useRef, useState } from 'react'
 import { EASE_OUT, cn } from '../../lib/utils'
 
