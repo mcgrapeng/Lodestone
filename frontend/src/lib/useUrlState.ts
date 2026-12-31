@@ -15,8 +15,14 @@ export interface UrlState {
 const DEFAULT_STATE: UrlState = { tab: 'hot', q: '', cat: null, sort: 'stars', src: 'all' }
 
 const VALID_TABS = new Set(['hot', 'trending', 'cats', 'local', 'stats', 'search'])
-const VALID_SORTS = new Set(['stars', 'recent', 'name'])
-const VALID_SRCS = new Set(['all', 'github', 'huggingface', 'mcp', 'arxiv'])
+// ponytail: 2026-12 — must list every FilterBar option, or a reload / popstate
+// silently drops the chosen sort or source (velocity and the awesome/hn
+// sources were rejected and reset to defaults).
+const VALID_SORTS = new Set(['stars', 'velocity', 'recent', 'name'])
+const VALID_SRCS = new Set([
+  'all', 'github', 'huggingface', 'mcp', 'arxiv',
+  'awesome_lists', 'hackernews_ai', 'other',
+])
 
 function readUrl(): UrlState {
   try {

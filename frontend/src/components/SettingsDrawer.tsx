@@ -159,9 +159,14 @@ export function SettingsDrawer({ open, initial, onClose, onSaved }: Props) {
       {/* Backdrop */}
       <div className="fixed inset-0 z-40 bg-black/40" onClick={onClose} />
       {/* Drawer */}
-      <aside className="fixed right-0 top-0 z-50 h-full w-full max-w-md border-l border-border-muted bg-background shadow-2xl transition-transform">
+      <aside
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="settings-drawer-title"
+        className="fixed right-0 top-0 z-50 h-full w-full max-w-md border-l border-border-muted bg-background shadow-2xl transition-transform"
+      >
         <header className="flex items-center justify-between border-b border-border-muted px-5 py-3">
-          <h2 className="text-lg font-semibold text-foreground">LLM 设置</h2>
+          <h2 id="settings-drawer-title" className="text-lg font-semibold text-foreground">LLM 设置</h2>
           <button
             onClick={onClose}
             aria-label="关闭设置"

@@ -26,13 +26,14 @@ export function FilterBar({ filters, onChange, availableSources }: FilterBarProp
   return (
     <div className="mb-4 flex flex-wrap items-center gap-2 text-xs">
       <span className="flex items-center gap-1 text-foreground-subtle">
-        <ArrowUpDown className="h-3 w-3" /> 排序
+        <ArrowUpDown className="h-3 w-3" aria-hidden="true" /> 排序
       </span>
       {SORTS.map(({ key, label }) => (
         <button
           key={key}
           type="button"
           onClick={() => onChange({ sort: key })}
+          aria-pressed={filters.sort === key}
           className={`chip cursor-pointer transition-colors ${
             filters.sort === key
               ? 'bg-primary/25 font-semibold text-primary ring-1 ring-primary/40'
@@ -50,6 +51,7 @@ export function FilterBar({ filters, onChange, availableSources }: FilterBarProp
           key={s}
           type="button"
           onClick={() => onChange({ source: s })}
+          aria-pressed={filters.source === s}
           className={`chip cursor-pointer transition-colors ${
             filters.source === s
               ? 'bg-primary/25 font-semibold text-primary ring-1 ring-primary/40'
