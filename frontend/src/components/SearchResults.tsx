@@ -1,8 +1,9 @@
-import { useMemo } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { motion } from 'motion/react'
 import { Search } from 'lucide-react'
 import type { Repo, Snapshot } from '../lib/types'
 import { applyFilters, sourceOf, type RepoFilters, type SourceKind } from '../lib/filters'
+import { api } from '../lib/api'
 import { RepoCard } from './RepoCard'
 import { FilterBar } from './FilterBar'
 
@@ -32,7 +33,44 @@ export function SearchResults({ snapshot, filters, onFiltersChange, onOpen }: Se
     return all
   }, [snapshot])
 
-  const results = useMemo(() => applyFilters(pool, filters), [pool, filters])
+  // Server-side search (PG full-text + Chinese ILIKE). Falls back to the
+  // client-side filter over the snapshot when the API is unavailable.
+  const [serverHits, setServerHits] = useState<Repo[] | null>(null)
+  const [serverTotal, setServerTotal] = useState<number | null>(null)
+
+  useEffect(() => {
+    const q = filters.query.trim()
+    if (!q) {
+      setServerHits(null)
+      setServerTotal(null)
+      return
+    }
+    let cancelled = false
+    const t = setTimeout(() => {
+      api
+        .searchRepos(q)
+        .then((res) => {
+          if (cancelled) return
+          setServerHits(res.repos)
+          setServerTotal(res.total)
+        })
+        .catch(() => {
+          if (!cancelled) setServerHits(null)
+        })
+    }, 180)
+    return () => {
+      cancelled = true
+      clearTimeout(t)
+    }
+  }, [filters.query])
+
+  const results = useMemo(() => {
+    if (serverHits) {
+      // source filter + sort still apply client-side over the server hits
+      return applyFilters(serverHits, { ...filters, query: '' })
+    }
+    return applyFilters(pool, filters)
+  }, [pool, filters, serverHits])
 
   const availableSources = useMemo(() => {
     const seen = new Set<SourceKind>()
@@ -52,7 +90,9 @@ export function SearchResults({ snapshot, filters, onFiltersChange, onOpen }: Se
               「{filters.query}」的搜索结果
             </h2>
             <p className="mt-1 text-sm text-foreground-subtle">
-              全库 {pool.length} 个仓库中命中 {results.length} 个 · 名称 / 中文描述 / topic
+              {serverHits
+                ? `服务端检索命中 ${serverTotal ?? results.length} 个 · 名称 / 描述 / 中文描述 / topic（PostgreSQL 全文 + 子串）`
+                : `全库 ${pool.length} 个仓库中命中 ${results.length} 个 · 名称 / 中文描述 / topic`}
             </p>
           </div>
           <span className="chip-accent">{results.length}</span>

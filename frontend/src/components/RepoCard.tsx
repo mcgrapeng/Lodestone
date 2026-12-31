@@ -44,11 +44,23 @@ export function RepoCard({ repo, variant = 'grid', onOpen }: RepoCardProps) {
     }
   }
 
+  // ponytail: 2026-12 — the card wrapper is a div with button semantics, not a
+  // <button>: the 4 PlatformDot toggles are real <button>s and nesting them
+  // inside a <button> is invalid HTML (and broken for assistive tech).
+  const cardKey = (e: React.KeyboardEvent) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault()
+      onOpen(repo)
+    }
+  }
+
   if (variant === 'row') {
     return (
-      <button
-        type="button"
+      <div
+        role="button"
+        tabIndex={0}
         onClick={() => onOpen(repo)}
+        onKeyDown={cardKey}
         className="group card-surface flex w-full items-center gap-4 p-4 text-left transition-colors hover:border-primary/30 hover:bg-background-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60 focus-visible:ring-offset-2 focus-visible:ring-offset-background"
       >
         <div className="min-w-0 flex-1">
@@ -130,14 +142,16 @@ export function RepoCard({ repo, variant = 'grid', onOpen }: RepoCardProps) {
             onToggle={(cli) => toggleInstall(repo.name, repo.url, cli)}
           />
         </div>
-      </button>
+      </div>
     )
   }
 
   return (
-    <button
-      type="button"
+    <div
+      role="button"
+      tabIndex={0}
       onClick={() => onOpen(repo)}
+      onKeyDown={cardKey}
       className="group card-surface relative flex h-48 w-full flex-col p-4 text-left transition-all duration-200 ease-out hover:scale-[1.015] hover:-translate-y-0.5 hover:border-accent-cyan/30 hover:shadow-[0_0_0_1px_rgba(0,229,255,0.3)] hover:shadow-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60 focus-visible:ring-offset-2 focus-visible:ring-offset-background"
     >
       {/* 顶部 accent 线 — hover 时从左到右亮起 */}
@@ -229,6 +243,6 @@ export function RepoCard({ repo, variant = 'grid', onOpen }: RepoCardProps) {
           onToggle={(cli) => toggleInstall(repo.name, repo.url, cli)}
         />
       </div>
-    </button>
+    </div>
   )
 }

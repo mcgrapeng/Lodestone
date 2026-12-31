@@ -1,5 +1,6 @@
 import { Flame, LayoutGrid, BarChart3, Search, TrendingUp, Package } from 'lucide-react'
 import { motion } from 'motion/react'
+import { useRef } from 'react'
 
 export type TabId = 'hot' | 'trending' | 'cats' | 'stats' | 'local' | 'search'
 
@@ -23,12 +24,36 @@ const TABS: Array<{ id: TabId; label: string; icon: typeof Flame }> = [
 // ponytail: 纯 tab 行（无自身定位）— 外层 App 把它和 SearchBar 放进同一个
 // sticky 容器。样式复用 app.css 的 nav-tab / nav-tab-active（Appica 设计语言）。
 export function TabNav({ active, onChange, searchActive, searchCount, upgradableBadge }: TabNavProps) {
-  const items = searchActive
-    ? [...TABS, { id: 'search' as TabId, label: '搜索结果', icon: Search }]
+  const items: Array<{ id: TabId; label: string; icon: typeof Flame }> = searchActive
+    ? [...TABS, { id: 'search', label: '搜索结果', icon: Search }]
     : TABS
+  const listRef = useRef<HTMLDivElement>(null)
+
+  // ARIA tabs keyboard model: Left/Right move between tabs, Home/End jump.
+  function onKeyDown(e: React.KeyboardEvent<HTMLDivElement>) {
+    const idx = items.findIndex((t) => t.id === active)
+    let next = -1
+    if (e.key === 'ArrowRight') next = (idx + 1) % items.length
+    else if (e.key === 'ArrowLeft') next = (idx - 1 + items.length) % items.length
+    else if (e.key === 'Home') next = 0
+    else if (e.key === 'End') next = items.length - 1
+    if (next < 0) return
+    e.preventDefault()
+    const target = items[next]
+    onChange(target.id)
+    // roving focus: move DOM focus to the newly selected tab button
+    const btns = listRef.current?.querySelectorAll<HTMLButtonElement>('[role="tab"]')
+    btns?.[next]?.focus()
+  }
 
   return (
-    <div role="tablist" aria-label="视图切换" className="flex items-center gap-1.5 overflow-x-auto">
+    <div
+      role="tablist"
+      aria-label="视图切换"
+      ref={listRef}
+      onKeyDown={onKeyDown}
+      className="flex items-center gap-1.5 overflow-x-auto"
+    >
       {items.map(({ id, label, icon: Icon }) => {
         const on = active === id
         return (
@@ -36,7 +61,10 @@ export function TabNav({ active, onChange, searchActive, searchCount, upgradable
             key={id}
             type="button"
             role="tab"
+            id={`tab-${id}`}
             aria-selected={on}
+            aria-controls={`tabpanel-${id}`}
+            tabIndex={on ? 0 : -1}
             onClick={() => onChange(id)}
             className={`nav-tab relative ${on ? 'nav-tab-active' : ''}`}
           >

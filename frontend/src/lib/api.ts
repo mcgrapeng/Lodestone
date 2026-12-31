@@ -9,6 +9,7 @@ import type {
   LocalData,
   RefreshStatus,
   RepoHistory,
+  SearchResponse,
   Settings,
   Snapshot,
   Stats,
@@ -63,6 +64,12 @@ export const api = {
 
   async getStats(): Promise<Stats> {
     return jsonOrThrow(await fetch(`${BASE}/api/stats`))
+  },
+
+  async searchRepos(q: string, limit = 50): Promise<SearchResponse> {
+    return jsonOrThrow(
+      await fetch(`${BASE}/api/search?q=${encodeURIComponent(q)}&limit=${limit}`),
+    )
   },
 
   async getRepoHistory(name: string, days = 90): Promise<RepoHistory> {

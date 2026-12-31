@@ -57,8 +57,10 @@ export const SOURCE_LABELS: Record<SourceKind | 'all', string> = {
 
 /** 单个仓库是否匹配搜索词（名称 / 中文描述 / 原描述 / topics）。 */
 export function matchRepo(repo: Repo, q: string): boolean {
-  if (!q) return true
-  const needle = q.toLowerCase()
+  // ponytail: 2026-12 — trim so a whitespace-only query behaves like an empty
+  // one (matches the server's /api/search, which strips q).
+  const needle = q.trim().toLowerCase()
+  if (!needle) return true
   return (
     repo.name.toLowerCase().includes(needle) ||
     (repo.desc_zh ?? '').toLowerCase().includes(needle) ||

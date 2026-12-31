@@ -295,3 +295,12 @@ export interface RepoHistory {
   points: StarPoint[]
   has_data: boolean
 }
+
+export interface SearchResponse {
+  repos: Repo[]
+  total: number
+  q: string
+  limit?: number
+  offset?: number
+  source?: string
+}
