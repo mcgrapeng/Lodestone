@@ -60,6 +60,17 @@ cp .env.example .env                               # 可选：填你要用的变
 
 首次 crawl 会自动建库建表。完全不用 Postgres 也行，会回退到 `data/latest.json`。
 
+### MCP（可选）
+
+Lodestone 可以把自己暴露给任意 MCP 客户端（只读 stdio 服务）：
+
+```bash
+python3 -m pip install 'lodestone[mcp]'   # 或：pip install mcp
+./radar.py mcp                            # stdio：search_repos / get_snapshot / list_local
+```
+
+在 MCP 客户端里把命令指向 `python3 radar.py mcp`（仓库根目录执行）。三个工具都是只读的 —— 不抓取、不安装。
+
 ## 界面
 
 ### 热门 · 默认视图
@@ -122,6 +133,7 @@ Lodestone 每天替你过滤一次，把结果留在仪表盘上：
 | Skill 安装 | 抓取时探测 `SKILL.md`；git clone + symlink 安装；能识别各 CLI 目标已装状态 |
 | Feed 订阅 | `GET /feed.xml`（Atom）与 `/feed.json`（JSON Feed 1.1），同一份快照，可直接接 RSS 阅读器 / 飞书 RSS 机器人 / ntfy |
 | 主动推送 | `radar.py notify` 或 `radar.py crawl --notify`；支持 Apprise URL（Telegram / Discord / ntfy / 邮件），无依赖时回落到普通 webhook |
+| 只读 MCP 服务 | `radar.py mcp` 走 stdio 提供 `search_repos` / `get_snapshot` / `list_local`；需先 `pip install 'lodestone[mcp]'` |
 
 ## 横向对比
 

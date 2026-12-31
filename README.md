@@ -60,6 +60,17 @@ Want the `/yz-ai` slash command in Claude Code, Codex, opencode or EasyCode?
 
 The first crawl builds the database and schema automatically. Skip Postgres entirely and Lodestone falls back to `data/latest.json`.
 
+### MCP (optional)
+
+Lodestone can expose its data to any MCP client as a read-only stdio server:
+
+```bash
+python3 -m pip install 'lodestone[mcp]'   # or: pip install mcp
+./radar.py mcp                            # stdio: search_repos / get_snapshot / list_local
+```
+
+Point your MCP client at `python3 radar.py mcp` (from the repo root). All three tools are read-only — no crawl, no install.
+
 ## Screens
 
 ### Hot — the default view
@@ -122,6 +133,7 @@ Lodestone does the filtering once, per day, and leaves it on a dashboard:
 | Skill install | Probes for `SKILL.md` at crawl time; installs by git clone and symlink; detects what is installed across CLI targets |
 | Feeds | `GET /feed.xml` (Atom) and `/feed.json` (JSON Feed 1.1) from the same snapshot — plug into any RSS reader, Feishu RSS bot or ntfy |
 | Digest push | `radar.py notify` or `radar.py crawl --notify`; Apprise URLs (Telegram / Discord / ntfy / email) with a plain webhook fallback |
+| Read-only MCP server | `radar.py mcp` speaks MCP over stdio: `search_repos`, `get_snapshot`, `list_local`; needs `pip install 'lodestone[mcp]'` |
 
 ## How it compares
 
