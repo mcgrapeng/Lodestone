@@ -245,7 +245,7 @@ cd ~/lodestone
 python3 -m pip install -r requirements.txt        # only pg8000, for Postgres mode
 (cd frontend &amp;&amp; npm install --no-audit --no-fund)  # React 19 + Vite 6 UI
 cp .env.example .env                               # optional: fill in what you use
-./radar.py crawl                                   # ~3–5 min: fetch, translate, store
+./radar.py crawl                                   # ~3–5 min: fetch, filter, store
 ./radar.py web                                     # serve on 127.0.0.1:8765 + open browser
 </code></pre>
 <p>Want the <code>/yz-ai</code> slash command in Claude Code, Codex, opencode or EasyCode?</p>
@@ -403,10 +403,10 @@ cp .env.example .env                               # optional: fill in what you 
 scrapers/        4-engine tiered fetch ladder, config-driven allowlist
 radar_pkg/       core crawl, match, detect, install, LLM analysis, serve
 db/              Postgres schema + pg8000 adapter, JSON fallback
-frontend/        React 19 + Vite 6 + Tailwind v4 dashboard (5 views)
-radar.py         CLI facade: crawl | serve | web | today | summarize | restart
+frontend/        React 19 + Vite 6 + Tailwind v4 dashboard (6 tabs: hot, trending, categories, local, stats, search)
+radar.py         CLI facade: crawl | serve | web | today | summarize | restart | mcp
 </code></pre>
-<p>The flow: <code>crawl</code> fans out to the seven sources → AI filter and dedupe → <code>SKILL.md</code> probe → README cache → upsert into Postgres (or JSON) → <code>/api/data</code>, <code>/api/top</code>, <code>/api/gain</code> serve the snapshot → the dashboard renders it. Every fetch goes through the engine ladder in <code>config.toml [orchestrator].priority</code>, which is the only allowlist.</p>
+<p>The flow: <code>crawl</code> fans out to the seven sources → AI filter and dedupe → <code>SKILL.md</code> probe → README cache → upsert into Postgres (or JSON) → <code>/api/data</code>, <code>/api/search</code>, <code>/api/gain</code> serve the snapshot → the dashboard renders it. Every fetch goes through the engine ladder in <code>config.toml [orchestrator].priority</code>, which is the only allowlist.</p>
 <h2 id="deploy">Deploy</h2>
 <p><strong>Docker (single image, one port).</strong> The image builds the frontend and serves
 it from the same Python process on <code>:8765</code>.</p>
@@ -496,7 +496,7 @@ python3 -m pip install -r requirements.txt
 (cd frontend &amp;&amp; npm install --no-audit --no-fund)
 
 # 4. 跑起来
-./radar.py crawl                # ~3-5 分钟：抓 + 翻译 + 入库
+./radar.py crawl                # ~3-5 分钟：抓 + 过滤 + 入库
 ./radar.py today                # 终端看 Top 15，能打印就说明 OK
 ./radar.py web                  # 后台起 serve + 自动开浏览器
 </code></pre>
@@ -682,7 +682,7 @@ rm -rf ~/lodestone/data/*    # 清数据快照（可选）
 <h2 id="三步上手">🚀 三步上手</h2>
 <pre><code class="language-bash">cd ~/lodestone
 
-# 1. 抓数据（约 3-5 分钟；首次跑会拉 + 翻译 1k+ repo）
+# 1. 抓数据（约 3-5 分钟；首次跑会拉 1k+ repo 并缓存 README）
 ./radar.py crawl
 
 # 2. 起后端 + 前端，一条命令搞定
@@ -759,8 +759,8 @@ rm -rf ~/lodestone/data/*    # 清数据快照（可选）
 </tr>
 <tr>
   <td>GET</td>
-  <td><code>/api/top?page=&amp;size=&amp;sort=</code></td>
-  <td>1k+ AI 主流项目池（按 stars/recent/name 排序）</td>
+  <td><code>/api/search?q=&amp;limit=&amp;offset=</code></td>
+  <td>全文 + 子串检索（PostgreSQL；JSON 回退走快照）</td>
 </tr>
 <tr>
   <td>GET</td>
@@ -774,8 +774,13 @@ rm -rf ~/lodestone/data/*    # 清数据快照（可选）
 </tr>
 <tr>
   <td>GET</td>
-  <td><code>/api/scrapers/status</code></td>
-  <td>当前可用爬虫引擎</td>
+  <td><code>/api/repo/&lt;owner/repo&gt;/history?days=90</code></td>
+  <td>星标日快照（抽屉里的走势图）</td>
+</tr>
+<tr>
+  <td>GET</td>
+  <td><code>/feed.xml</code> · <code>/feed.json</code></td>
+  <td>Atom / JSON Feed 订阅（同一份快照）</td>
 </tr>
 <tr>
   <td>POST</td>
@@ -789,8 +794,8 @@ rm -rf ~/lodestone/data/*    # 清数据快照（可选）
 </tr>
 <tr>
   <td>POST</td>
-  <td><code>/api/install-cli</code></td>
-  <td>把任意 CLI 包成 slash command</td>
+  <td><code>/api/upgrade</code> · <code>/api/upgrade-all</code></td>
+  <td>升级单个 / 全部已装 skill</td>
 </tr>
 </tbody>
 </table>
@@ -937,7 +942,7 @@ rm -rf ~/lodestone/data/*    # 清数据快照（可选）
 </code></pre>
 </li>
 </ol>
-<p>后续的翻译、upsert、hot_now 自动复用。改主题分类关键词看 <code>core.py:CATEGORY_TOPIC_HINTS</code>。</p>
+<p>后续的过滤、upsert、hot_now 自动复用。改主题分类关键词看 <code>core.py:CATEGORY_TOPIC_HINTS</code>。</p>
 <hr />
 <h2 id="故障排查">🛟 故障排查</h2>
 <h3 id="api-data-返-502"><code>/api/data</code> 返 502</h3>
@@ -1058,7 +1063,7 @@ for r in d['hot_now'][:5]:
 </section>
 
 <footer class="site-footer">
-  <p>Lodestone · Apache-2.0 · 渲染时间 2026-12-31 15:22</p>
+  <p>Lodestone · Apache-2.0 · 渲染时间 2026-12-31 16:01</p>
   <p>Regenerate: <code>python3 scripts/render_preview.py</code> · Logo: <code>docs/logo.svg</code></p>
 </footer>
 
