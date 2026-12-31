@@ -16,6 +16,7 @@ from radar_pkg.detect import (
     invalidate_local_scan,
 )
 from radar_pkg.match import invalidate_repo_index
+from radar_pkg import lockfile as _lockfile
 
 """radar_pkg.install — 由 radar.py 搬移(2026-09 架构拆分)。"""
 def _git_head_sha(path: Path) -> str | None:
@@ -271,6 +272,23 @@ def _install_skill_from_github_locked(
                         pass
         raise RuntimeError(f"sidecar write failed: {e}") from e
 
+    # ponytail: 2026-12 — content-hash lockfile (borrowed from vercel-labs/skills).
+    # Records what was installed so `skills verify` and compute_upgradable can
+    # detect local drift, not just a remote HEAD move.
+    try:
+        _lock = _lockfile.load(core.DATA)
+        _lockfile.record(
+            _lock,
+            f"{owner}/{repo}",
+            _git_head_sha(target) or "",
+            _lockfile.content_hash(target),
+            list(targets),
+            datetime.datetime.now().isoformat(timespec="seconds"),
+        )
+        _lockfile.save(core.DATA, _lock)
+    except OSError as e:
+        sys.stderr.write(f"  [warn] skills-lock write failed: {e}\n")
+
     invalidate_local_scan()
     invalidate_repo_index()
     return out
@@ -353,13 +371,26 @@ def compute_upgradable(
                 "url": origin["url"],
             }
         elif local == remote:
-            out[name] = {
-                "local_sha": local,
-                "remote_sha": remote,
-                "upgradable": False,
-                "reason": "up_to_date",
-                "url": origin["url"],
-            }
+            # ponytail: 2026-12 — a same-HEAD cache can still drift: files edited
+            # in place, or a partial checkout. Compare against the lockfile hash.
+            _entry = ((_lockfile.load(core.DATA).get("entries") or {}).get(name) or {})
+            _locked_hash = _entry.get("content_hash") or ""
+            if _locked_hash and _lockfile.content_hash(cache) != _locked_hash:
+                out[name] = {
+                    "local_sha": local,
+                    "remote_sha": remote,
+                    "upgradable": True,
+                    "reason": "hash_drift",
+                    "url": origin["url"],
+                }
+            else:
+                out[name] = {
+                    "local_sha": local,
+                    "remote_sha": remote,
+                    "upgradable": False,
+                    "reason": "up_to_date",
+                    "url": origin["url"],
+                }
         else:
             out[name] = {
                 "local_sha": local,
@@ -1117,3 +1148,28 @@ _GENERIC_TOPICS = frozenset(
         "ruby",
     }
 )
+
+
+def verify_skills_lock() -> dict:
+    """`radar.py skills verify` — report lockfile drift across the skill cache.
+
+    Returns {ok: bool, entries: [...], missing_cache: [...]}:
+      - ok: False when any entry is missing from the cache or hash-mismatched
+      - also flags commit drift when git HEAD differs from the locked commit
+    """
+    lock = _lockfile.load(core.DATA)
+    rows = _lockfile.verify(lock, core.SKILLS_CACHE)
+    entries = lock.get("entries") or {}
+    for row in rows:
+        name = row["name"]
+        owner, _, repo = name.partition("/")
+        target = core.SKILLS_CACHE / f"{owner}__{repo}"
+        locked_commit = (entries.get(name) or {}).get("commit") or ""
+        if target.is_dir():
+            actual_commit = _git_head_sha(target) or ""
+            row["commit_expected"] = locked_commit
+            row["commit_actual"] = actual_commit
+            if row["status"] == "ok" and locked_commit and actual_commit and actual_commit != locked_commit:
+                row["status"] = "commit_mismatch"
+    ok = all(r["status"] == "ok" for r in rows) if rows else True
+    return {"ok": ok, "entries": rows}

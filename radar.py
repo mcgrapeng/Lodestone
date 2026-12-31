@@ -187,6 +187,18 @@ if __name__ == "__main__":
     elif cmd == "web":
         _port = _parse_port()
         web(_port)
+    elif cmd == "skills":
+        # ponytail: 2026-12 — `radar.py skills verify`: check lockfile drift.
+        # Exit 1 when anything is missing or mismatched so CI/scripts can gate.
+        import json as _json
+        from radar_pkg.install import verify_skills_lock as _verify_lock
+        sub = sys.argv[2] if len(sys.argv) > 2 else "verify"
+        if sub != "verify":
+            print("usage: radar.py skills verify", file=sys.stderr)
+            sys.exit(2)
+        report = _verify_lock()
+        print(_json.dumps(report, ensure_ascii=False, indent=2))
+        sys.exit(0 if report.get("ok") else 1)
     elif cmd == "today":
         today()
     elif cmd == "audit":
