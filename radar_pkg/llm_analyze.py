@@ -72,6 +72,14 @@ LLM_TOKENS_BATCH = 1400          # classification + rubric pass over a list
 LLM_CONCURRENCY = 5              # max in-flight requests per process
 LLM_RETRY_DELAYS = (5, 10, 20)   # seconds; 429 / connection failures only
 
+# ponytail: 2026-12 — cache entries are only valid for the prompt/rubric that
+# produced them. Bump-proof: derived from the rubric weight table, so editing
+# weights or the prompt structure invalidates stale scores automatically.
+import hashlib as _hashlib
+PROMPT_VERSION = "p2-" + _hashlib.sha256(
+    (_rubric.weight_table_text() + "|" + "|".join(_rubric.TYPES)).encode()
+).hexdigest()[:10]
+
 # ponytail: 2026-12 — process-wide slot limiter (borrowed from agents-radar).
 # analyze_many's ThreadPoolExecutor caps threads, but several summarize jobs or
 # direct analyze_one calls can overlap; the semaphore caps actual in-flight
@@ -86,6 +94,7 @@ _TREND_BUCKETS = (
     ("model", "大模型 / 训练（模型权重、训练框架、微调工具）"),
     ("rag", "RAG / 知识（向量数据库、检索增强、知识管理）"),
 )
+_VALID_BUCKETS = {bid for bid, _ in _TREND_BUCKETS}
 
 
 def _config() -> tuple[str, dict]:
@@ -313,6 +322,8 @@ def _normalize(d: dict | None, *, source: str = "", tier: str = "") -> dict:
         why = _rubric.why_for(ct, score)
     resolved_tier = tier or _rubric.tier_for_source(source)
     bucket = str(d.get("bucket") or "").strip()[:40]
+    if bucket not in _VALID_BUCKETS:
+        bucket = ""
     return {
         "what": str(d.get("what") or "").strip()[:200],
         "can_do": str(d.get("can_do") or "").strip()[:400],
@@ -412,7 +423,19 @@ def _dispatch(prompt: str, *, source: str = "") -> dict | None:
                 raw = _call_openai(prompt)
             else:  # ollama
                 raw = _call_ollama(prompt)
-            return _normalize(_extract_json(raw), source=source)
+            parsed = _extract_json(raw)
+            if not isinstance(parsed, dict):
+                print("  [llm] unparseable reply — not cached", file=sys.stderr)
+                return None
+            norm = _normalize(parsed, source=source)
+            # A reply with no usable content is a failure, not an analysis.
+            has_content = any(
+                norm.get(k) for k in ("what", "can_do", "problem", "when_to_use")
+            ) or bool(norm.get("alternatives")) or norm.get("ai_relevant") is False
+            if not has_content:
+                print("  [llm] empty analysis — not cached", file=sys.stderr)
+                return None
+            return norm
         except Exception as e:
             print(f"  [llm] {provider} call failed: {e}", file=sys.stderr)
             return None
@@ -421,13 +444,36 @@ def _dispatch(prompt: str, *, source: str = "") -> dict | None:
 # =========================================================================
 # 缓存 + 编排
 # =========================================================================
+def _cache_fresh(entry: dict) -> bool:
+    """True when a cached entry matches the current prompt version + model."""
+    if not isinstance(entry, dict):
+        return False
+    if entry.get("_prompt_version") != PROMPT_VERSION:
+        return False
+    try:
+        provider = detect_provider()
+    except Exception:
+        provider = None
+    if provider and entry.get("_model") != _provider_model(provider):
+        return False
+    return True
+
+
 def _load_cache() -> dict:
+    """Load the cache, dropping entries produced by an older prompt/rubric/model.
+
+    ponytail: 2026-12 — pruning at read time means callers (crawl writeback,
+    analyze_many skip-list) never resurrect stale scores.
+    """
     if not core.LLM_ANALYSIS_CACHE.exists():
         return {}
     try:
-        return json.loads(core.LLM_ANALYSIS_CACHE.read_text())
+        raw = json.loads(core.LLM_ANALYSIS_CACHE.read_text())
     except Exception:
         return {}
+    if not isinstance(raw, dict):
+        return {}
+    return {k: v for k, v in raw.items() if _cache_fresh(v)}
 
 
 def _save_cache(cache: dict) -> None:
@@ -466,12 +512,19 @@ def analyze_one(
     prompt = _build_prompt(name, readme, topics or [], lang, category_hint=category_hint)
     result = _dispatch(prompt, source=source)
     if result:
+        try:
+            provider = detect_provider()
+            model = _provider_model(provider) if provider else ""
+        except Exception:
+            model = ""
+        result["_prompt_version"] = PROMPT_VERSION
+        result["_model"] = model
+        result["_analyzed_at"] = time.strftime("%Y-%m-%dT%H:%M:%S")
         cache[key] = result
-        cache[key]["_analyzed_at"] = time.strftime("%Y-%m-%dT%H:%M:%S")
     return result
 
 
-def analyze_many(repos: list, max_workers: int = LLM_CONCURRENCY) -> int:
+def analyze_many(repos: list, max_workers: int = LLM_CONCURRENCY, force: bool = False) -> int:
     """批量分析：并发探测 + 调 LLM + 落盘。返回成功数量。
     输入 repos: list of {name, readme, topics, lang, stars}。
     ponytail: 2026-09 — 每完成 N 条写一次 llm_status.json(current/total/analyzed),
@@ -502,7 +555,7 @@ def analyze_many(repos: list, max_workers: int = LLM_CONCURRENCY) -> int:
         )
         return 0
     print(
-        f"  · llm analysis: {len(todo)} repos to analyze (cache: {sum(1 for r in todo if r['name'].lower() in cache)})"
+        f"  · llm analysis: {len(todo)} repos to analyze (cache: {sum(1 for r in todo if r['name'].lower() in cache)}, force={force})"
     )
 
     # ponytail: 2026-09 — 进度状态写盘。让前端能实时看到进度条,不必等全部跑完。
@@ -567,9 +620,10 @@ def analyze_many(repos: list, max_workers: int = LLM_CONCURRENCY) -> int:
                 category_hint=r.get("category_hint") or "",
                 source=r.get("source") or "",
                 cache=cache,
+                force=force,
             ): r["name"]
             for r in todo
-            if r["name"].lower() not in cache
+            if force or r["name"].lower() not in cache
         }
         for fut in as_completed(futs):
             try:

@@ -189,22 +189,41 @@ def _write_provenance() -> None:
     print(f"[crawl] wrote provenance → {DATA / 'data-provenance.json'}", flush=True)
 
 
-def crawl(with_llm: bool = False):
+def crawl(with_llm: bool = False, lock_held: bool = False, notify: bool = False):
     """Fetch all categories, dedupe, save. File-locked — one crawl at a time.
 
     with_llm: 2026-09 P3 — 默认 False。LLM 5 桶分析改由 summarize_repos() 手动
     触发（旧行为需要走 ./radar.py crawl --with-llm,服务侧 /api/crawl 仍不自动跑 LLM）。
+    lock_held: 2026-12 — the caller (e.g. /api/crawl in serve) already took the
+    lock. We take ownership by stamping our own PID so the caller's stale-lock
+    watchdog sees a foreign PID, then release on exit as usual.
     """
-    if not acquire_crawl_lock():
+    if lock_held:
+        try:
+            CRAWL_LOCK.write_text(str(os.getpid()))
+        except OSError:
+            pass
+    elif not acquire_crawl_lock():
         print("[crawl] another crawl is already running — aborting", file=sys.stderr)
         return {"ok": False, "error": "crawl already running"}
     try:
-        return _crawl_inner(with_llm=with_llm)
+        out = _crawl_inner(with_llm=with_llm)
     finally:
         release_crawl_lock()
+    if notify:
+        # ponytail: 2026-12 — optional digest push after a successful crawl.
+        try:
+            from radar_pkg import notify as _notify
+
+            res = _notify.send(_notify.top_repos(12))
+            print(f"[notify] {res.get('channel')}: ok={res.get('ok')} {res.get('detail', '')}",
+                  file=sys.stderr)
+        except Exception as e:
+            print(f"  [warn] notify failed: {e}", file=sys.stderr)
+    return out
 
 
-def _run_llm_analysis(repos: list) -> int:
+def _run_llm_analysis(repos: list, force: bool = False) -> int:
     """对一批 repo 跑 LLM 5 桶分析,把 analysis_5d 写回每个 repo 字典。
 
     Returns: 成功分析的 repo 数。供 _crawl_inner(with_llm=True) 和 summarize_repos()
@@ -243,7 +262,7 @@ def _run_llm_analysis(repos: list) -> int:
             )
     if not llm_inputs:
         return 0
-    n = analyze_many(llm_inputs)  # worker count defaults to LLM_CONCURRENCY
+    n = analyze_many(llm_inputs, force=force)  # worker count defaults to LLM_CONCURRENCY
     try:
         llm_cache = _load_llm_cache()
     except Exception:
@@ -375,7 +394,7 @@ def summarize_repos(force: bool = False) -> dict:
             f"repos={len(unique)}"
         )
         # analyze_one 内部跳过 stars < threshold,所以 unique 全喂即可
-        n = _run_llm_analysis(unique)
+        n = _run_llm_analysis(unique, force=force)
         # 写回存储
         if source == "pg":
             try:

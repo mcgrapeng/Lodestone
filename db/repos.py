@@ -345,3 +345,23 @@ def query_gain(
         "pages": max(1, (total + size - 1) // size),
         "min_delta": min_delta,
     }
+
+def query_last_crawl_at(conn) -> str | None:
+    """ISO timestamp of the last completed crawl (crawl_log.finished_at).
+
+    ponytail: 2026-12 — /api/data's PG path used to return datetime.now() as
+    `fetched_at`, so the frontend's "crawl finished" poll (compares fetched_at)
+    always saw a change and stopped early.
+    """
+    cur = conn.cursor()
+    try:
+        cur.execute(
+            "SELECT MAX(finished_at) FROM crawl_log WHERE finished_at IS NOT NULL"
+        )
+        row = cur.fetchone()
+    except Exception:
+        return None
+    if not row or row[0] is None:
+        return None
+    v = row[0]
+    return v.isoformat() if hasattr(v, "isoformat") else str(v)

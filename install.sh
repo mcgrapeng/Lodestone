@@ -28,14 +28,40 @@ ok()   { printf "  \033[32m✓\033[0m %s\n" "$*"; }
 warn() { printf "  \033[33m!\033[0m %s\n" "$*"; }
 fail() { printf "  \033[31m✗\033[0m %s\n" "$*"; exit 1; }
 
-echo ""
-echo "⚡ Lodestone · /yz-ai skill (Claude Code + Codex + OpenCode + EasyCode)"
-echo "   源目录: $HERE"
-echo ""
 
 # --- Pre-flight ---
 [ -f "$HERE/SKILL.md" ] || fail "SKILL.md not found in $HERE"
 [ -x "$HERE/radar.py" ] || chmod +x "$HERE/radar.py"
+
+# --- subcommands (docs tell users `./install.sh install` / `./install.sh status`) ---
+CMD="${1:-install}"
+case "$CMD" in
+  install|--install)
+    echo ""
+    echo "⚡ Lodestone · /yz-ai skill (Claude Code + Codex + OpenCode + EasyCode)"
+    echo "   源目录: $HERE"
+    echo "" ;;
+  uninstall|--uninstall)
+    exec "$HERE/uninstall.sh" ;;
+  status|--status)
+    echo "⚡ Lodestone skill status (source: $HERE)"
+    found=0
+    for D in "$CLAUDE_DIR" "$CODEX_DIR" "$OPENCODE_SKILLS_DIR" "$EASYCODE_DIR"; do
+      if [ -L "$D/$NAME" ]; then
+        ok "$D/$NAME → $(readlink "$D/$NAME")"
+        found=1
+      else
+        warn "$D/$NAME not installed"
+      fi
+    done
+    [ "$found" = 1 ] && echo "  yz-ai ✅" || { echo "  yz-ai ❌ (run ./install.sh install)"; exit 1; }
+    exit 0 ;;
+  -h|--help|help)
+    echo "Usage: ./install.sh [install|status|uninstall]"
+    exit 0 ;;
+  *)
+    fail "unknown command: $CMD (use: install | status | uninstall)" ;;
+esac
 
 # --- helper: symlink one CLI target, ignore if dir doesn't exist ---
 # Args: label, dir, legacy1, legacy2

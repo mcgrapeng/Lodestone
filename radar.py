@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-lodestone: GitHub AI trending crawler + JSON API for the Vue 3 frontend.
+lodestone: AI tool radar — crawler + JSON API for the React frontend.
 
 Commands:
   radar.py crawl          - fetch trending AI repos from GitHub, write to PG (fallback: data/latest.json)
@@ -13,7 +13,7 @@ Commands:
   radar.py today          - print today's top picks in terminal
 
 Reuses `gh` CLI for GitHub auth (avoids token management).
-Ponytail: minimum code, stdlib only, Vue UI lives in frontend/.
+Ponytail: minimum code, stdlib only, UI lives in frontend/.
 """
 
 import json
@@ -159,7 +159,12 @@ if __name__ == "__main__":
         # ponytail: 2026-09 P3 — LLM 不再随 crawl 自动跑。需要旧行为的:
         # `./radar.py crawl --with-llm`；正常用法 `./radar.py crawl` 只拉数据。
         from radar_pkg.crawl import crawl as _crawl
-        _crawl(with_llm=("--with-llm" in sys.argv))
+        # ponytail: 2026-12 — --locked: /api/crawl already holds the lock
+        _crawl(
+            with_llm=("--with-llm" in sys.argv),
+            lock_held=("--locked" in sys.argv),
+            notify=("--notify" in sys.argv),
+        )
     elif cmd == "serve":
         serve(_parse_port())
     elif cmd == "restart":
@@ -179,7 +184,8 @@ if __name__ == "__main__":
         # ponytail: 2026-09 P3 — 手动跑 LLM 5 桶分析。/api/llm/summarize 也调它。
         # 配置好模型后 ./radar.py summarize 或前端 Settings 抽屉按钮触发。
         from radar_pkg.crawl import summarize_repos
-        result = summarize_repos()
+        # ponytail: 2026-12 — `--force` re-analyses cached repos (new prompt/rubric)
+        result = summarize_repos(force=("--force" in sys.argv))
         if not result.get("ok"):
             print(f"[summarize] FAIL: {result.get('error')}", file=sys.stderr, flush=True)
             sys.exit(1)
@@ -199,6 +205,23 @@ if __name__ == "__main__":
         report = _verify_lock()
         print(_json.dumps(report, ensure_ascii=False, indent=2))
         sys.exit(0 if report.get("ok") else 1)
+    elif cmd == "notify":
+        # ponytail: 2026-12 — push the current top picks to configured channels.
+        from radar_pkg import notify as _notify
+        import argparse as _ap
+
+        _p = _ap.ArgumentParser(prog="radar.py notify")
+        _p.add_argument("--top", type=int, default=12)
+        _a = _p.parse_args(sys.argv[2:])
+        if not _notify.configured():
+            print(
+                f"[notify] not configured — set {_notify.NOTIFY_URLS_ENV} or {_notify.WEBHOOK_ENV}",
+                file=sys.stderr,
+            )
+            sys.exit(1)
+        res = _notify.send(_notify.top_repos(_a.top), limit=_a.top)
+        print(json.dumps(res, ensure_ascii=False, indent=2))
+        sys.exit(0 if res.get("ok") else 1)
     elif cmd == "today":
         today()
     elif cmd == "audit":

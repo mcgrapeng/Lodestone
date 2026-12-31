@@ -56,6 +56,33 @@ def _sources_payload() -> list[dict]:
     ]
 
 
+def _feed_repos(limit: int = 40) -> tuple[list[dict], str | None]:
+    """Repos + updated timestamp for /feed.xml and /feed.json.
+
+    Prefers Postgres hot_now; falls back to data/latest.json (same as /api/data).
+    """
+    if db._DB_OK:
+        try:
+            conn = db.connect()
+            try:
+                hot = db.query_hot_now(conn, limit=limit)
+                ts = db.query_last_crawl_at(conn)
+            finally:
+                conn.close()
+            if hot:
+                return hot, ts
+        except Exception as e:
+            print(f"  [warn] feed db read failed: {e}", file=sys.stderr)
+    latest = core.DATA / "latest.json"
+    if latest.is_file():
+        try:
+            snap = json.loads(latest.read_text())
+            return (snap.get("hot_now") or [])[:limit], snap.get("fetched_at")
+        except Exception:
+            pass
+    return [], None
+
+
 def _want_velocity_sort(path: str) -> bool:
     """True when `?sort=velocity` is requested on /api/data."""
     qs = urllib.parse.parse_qs(urllib.parse.urlparse(path).query)
@@ -299,21 +326,23 @@ def serve(port=8765):
             origin = (self.headers.get("Origin") or "").strip().lower()
             if not origin:
                 return False
-            # ponytail: 2026-09 P3 修复 — 接受 http + https + 用户自定义 ALLOWED_ORIGINS。
-            # 旧实现只允许 http://localhost* — Codespaces / GitHub Pages / 自建域
-            # HTTPS 部署全部 403。环境变量 RADAR_ALLOWED_ORIGINS 用逗号分隔覆盖。
-            allowed = (
+            # ponytail: 2026-12 — compare exact (scheme, host) instead of a raw
+            # string prefix: prefix matching accepted http://localhost.evil.com.
+            allowed = {
                 "http://localhost",
                 "http://127.0.0.1",
                 "http://[::1]",
                 "https://localhost",
                 "https://127.0.0.1",
                 "https://[::1]",
-            )
+            }
             extra = os.environ.get("RADAR_ALLOWED_ORIGINS", "")
             if extra:
-                allowed = allowed + tuple(o.strip().lower() for o in extra.split(",") if o.strip())
-            return not any(origin.startswith(prefix) for prefix in allowed)
+                allowed |= {o.strip().lower().rstrip("/") for o in extra.split(",") if o.strip()}
+            u = urllib.parse.urlparse(origin)
+            if not u.scheme or not u.netloc:
+                return True
+            return f"{u.scheme}://{u.netloc}" not in allowed
 
         def _json(self, data, status=200, etag=False):
             body = json.dumps(data, ensure_ascii=False).encode("utf-8")
@@ -338,10 +367,20 @@ def serve(port=8765):
             self.end_headers()
             self.wfile.write(body)
 
+        # ponytail: 2026-12 — cap request bodies so a misbehaving client can't
+        # make the handler allocate unbounded memory. 1 MiB is far above any
+        # real /api/* payload (save_summary_batch is the largest).
+        _MAX_BODY = 1 << 20
+
         def _read_body(self):
-            length = int(self.headers.get("Content-Length", 0))
+            try:
+                length = int(self.headers.get("Content-Length", 0))
+            except (TypeError, ValueError):
+                raise ValueError("invalid Content-Length")
             if not length:
                 return {}
+            if length < 0 or length > self._MAX_BODY:
+                raise ValueError(f"request body too large (max {self._MAX_BODY} bytes)")
             return json.loads(self.rfile.read(length).decode("utf-8"))
 
         # ponytail: /zp 一键体验 — serve 不再是纯 API：非 /api 的 GET 直接托管
@@ -393,7 +432,31 @@ def serve(port=8765):
             self.end_headers()
             self.wfile.write(body)
 
+        def _send_body(self, body: bytes, content_type: str, cache: str = "no-cache"):
+            self.send_response(200)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", cache)
+            self.end_headers()
+            self.wfile.write(body)
+
         def do_GET(self):
+            # ponytail: 2026-12 — feed endpoints sit outside /api so any RSS
+            # reader can subscribe without the bearer token story. Data is the
+            # same public snapshot the dashboard shows.
+            if self.path.split("?")[0] in ("/feed.xml", "/feed.json"):
+                from radar_pkg import feed as _feed
+
+                repos, ts = _feed_repos(limit=40)
+                if self.path.startswith("/feed.xml"):
+                    body = _feed.atom_xml(repos, updated=ts).encode("utf-8")
+                    self._send_body(body, "application/atom+xml; charset=utf-8")
+                else:
+                    body = json.dumps(
+                        _feed.json_feed(repos, updated=ts), ensure_ascii=False
+                    ).encode("utf-8")
+                    self._send_body(body, "application/feed+json; charset=utf-8")
+                return
             if self.path.startswith("/api/") and self._auth_forbidden():
                 self._json({"ok": False, "error": "unauthorized: bearer token required"}, status=401)
                 return
@@ -590,6 +653,11 @@ def serve(port=8765):
                             )
                             trending_rows = [d | {"local_installed": False, "trending": True} for d in db._dicts(cur)]
                             stars_today = {r["name"]: r["stars_today"] for r in trending_rows if r.get("stars_today") is not None}
+                            # ponytail: 2026-12 — real crawl completion time (was datetime.now())
+                            try:
+                                last_crawl_at = db.query_last_crawl_at(conn)
+                            except Exception:
+                                last_crawl_at = None
                         finally:
                             conn.close()
                         # ponytail: per-request annotation — the DB doesn't know what's installed locally
@@ -620,7 +688,7 @@ def serve(port=8765):
                             {
                                 "hot_now": hot,
                                 "categories": cats,
-                                "fetched_at": datetime.datetime.now().isoformat(),
+                                "fetched_at": last_crawl_at or datetime.datetime.now().isoformat(),
                                 # 2026-09 P0 — 与 JSON 路径对齐,前端 HeroStats/Trending tab 不再退化
                                 "stars_today": stars_today,
                                 "trending": trending_rows,
@@ -791,16 +859,6 @@ def serve(port=8765):
             # ponytail: 2026-09 — 手动触发 upgradable 重算。
             # POST 触发后台线程(立即返 200,不阻塞),GET 轮询状态。
             # (POST handler 实现在 do_POST 里;这里 do_GET 只返 status)
-            if self.path == "/api/local/refresh/status":
-                self._json({
-                    **_core_local.read_refresh_status(),
-                    "cache": _core_local.read_upgradable_cache_meta(),
-                })
-                return
-            # ponytail: 2026-09 — 手动触发 upgradable 重算。前端首次进 tab 或用户点
-            # "立即重新计算"按钮时调。后台 fork 线程跑(立即返 200,不阻塞 HTTP),
-            # 跑完写 cache + 清 computing 标志。前端轮询 /api/local/refresh/status 看进度。
-            # (实现在 do_POST 里; GET 这里只返 /refresh/status 状态)
             if self.path == "/api/local/refresh/status":
                 self._json({
                     **_core_local.read_refresh_status(),
@@ -1828,6 +1886,7 @@ def serve(port=8765):
                         stdout=log_fd, stderr=subprocess.STDOUT,
                         start_new_session=True, close_fds=True,
                     )
+                    os.close(log_fd)  # ponytail: 2026-12 — stop leaking a fd per request
                     # ponytail: 写 initial status — 同 total,subprocess 写入只是覆盖
                     # current 0 → 0,label 微调(0/N → 升级 X),无 flash。
                     _core_local.write_install_status(
@@ -1879,17 +1938,21 @@ def serve(port=8765):
                 # 而不是 radar_pkg/serve.py(没有 __main__,spawn 出来啥也不做).
                 log_fd = os.open(DATA / "crawl.log", os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o644)
                 _project_root = Path(__file__).resolve().parent.parent
+                # ponytail: 2026-12 — `--locked` tells the child the lock is already
+                # held (by us). Without it the child's crawl() re-acquires with
+                # O_EXCL and exits immediately — the old code assumed the child
+                # could overwrite our lock file, which O_EXCL forbids.
                 subprocess.Popen(
-                    [sys.executable, str(_project_root / "radar.py"), "crawl"],
+                    [sys.executable, str(_project_root / "radar.py"), "crawl", "--locked"],
                     cwd=str(_project_root),
                     stdout=log_fd,
                     stderr=subprocess.STDOUT,
                     start_new_session=True,
                     close_fds=True,
                 )
-                # ponytail: 2026-09 P3 — 子进程会自己重新 acquire(覆盖我们的 PID)。
-                # 我们写下的 lock 仅用于把 handler 之间序列化;它会被子进程覆盖。
-                # 30s 后若子进程还没覆盖(异常退出),自动清掉,免得 409 卡死。
+                os.close(log_fd)  # ponytail: 2026-12 — parent dup done, stop leaking per request
+                # ponytail: 2026-09 P3 — 子进程跑完会 release。我们写的 lock 仅用于把
+                # handler 之间序列化;30s 后若子进程还没接管(异常退出),自动清掉,免得 409 卡死。
                 def _cleanup_handler_lock():
                     import time as _t
                     _t.sleep(30)
@@ -1982,15 +2045,20 @@ def serve(port=8765):
                     start_new_session=True,
                     close_fds=True,
                 )
+                os.close(log_fd)  # ponytail: 2026-12 — stop leaking a fd per request
                 # ponytail: 2026-09 — 写 PID 到 llm_status.json,前端 cancel 端点靠它
                 # 找进程并 kill。set_refresh_status 类似机制但写 llm_status.json。
                 try:
-                    core.write_install_status(
-                        running=True, current=0, total=0, label="生成 5 桶",
+                    # ponytail: 2026-12 — this used to write INSTALL status; the
+                    # frontend polls /api/llm/status, so write the LLM one.
+                    from radar_pkg.crawl import _write_llm_status as _wls
+                    _wls(
+                        running=True, current=0, total=0, analyzed_running=0,
+                        provider=provider, label="生成 5 桶",
                         started_at=datetime.datetime.now().isoformat(timespec="seconds"),
                     )
                     # ponytail: pid 单独存到 LLM_STATUS_PATH 外的辅助文件 —
-                    # 写 PID 不会污染 install_status 的字段语义
+                    # 写 PID 不会污染 llm_status 的字段语义
                     pid_path = core.DATA / "summarize.pid"
                     pid_path.write_text(str(proc.pid))
                 except Exception:
@@ -2006,7 +2074,24 @@ def serve(port=8765):
                     pid_path = core.DATA / "summarize.pid"
                     pid = int(pid_path.read_text().strip()) if pid_path.exists() else 0
                     if pid <= 0 or not _pid_alive(pid):
+                        # ponytail: 2026-12 — stale pidfile; drop it so the next
+                        # run starts clean instead of re-reporting the old pid.
+                        pid_path.unlink(missing_ok=True)
                         return self._json({"ok": False, "error": "summarize not running"})
+                    # ponytail: 2026-12 — only signal a process we started: check
+                    # its command line mentions radar.py summarize (guards PID reuse).
+                    try:
+                        _ps = subprocess.run(
+                            ["ps", "-p", str(pid), "-o", "command="],
+                            capture_output=True, text=True, timeout=5,
+                        ).stdout.strip().lower()
+                    except Exception:
+                        _ps = ""
+                    if _ps and "summarize" not in _ps:
+                        pid_path.unlink(missing_ok=True)
+                        return self._json(
+                            {"ok": False, "error": "pid does not look like a summarize run"}
+                        )
                     # killpg 保证子进程组里的所有线程/子进程一起结束,而不是漏
                     # LLM 客户端的 keep-alive 连接/超时重试
                     try:
@@ -2023,12 +2108,14 @@ def serve(port=8765):
                     else:
                         try: os.kill(pid, _signal.SIGKILL)
                         except Exception: pass
-                    core.write_install_status(
-                        running=False, current=0, total=0,
+                    from radar_pkg.crawl import _write_llm_status as _wls
+                    _wls(
+                        running=False, current=0, total=0, analyzed_running=0,
                         label="生成 5 桶 (已取消)",
                         finished_at=datetime.datetime.now().isoformat(timespec="seconds"),
                         error="cancelled by user",
                     )
+                    pid_path.unlink(missing_ok=True)
                     return self._json({"ok": True, "cancelled": True, "pid": pid})
                 except Exception as e:
                     return self._json({"ok": False, "error": str(e)}, status=500)
@@ -2104,9 +2191,13 @@ def web(port=8765):
         # ponytail: detached spawn，与 /api/crawl 同款 — start_new_session 脱离
         # /zp 的 Bash 会话，本命令返回后 serve 继续活着
         log_fd = os.open(DATA / "serve.log", os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o644)
+        _project_root = Path(__file__).resolve().parent.parent
+        # ponytail: 2026-12 — must spawn radar.py (the CLI facade), not this module:
+        # serve.py has no `if __name__ == "__main__"` block, so the old target
+        # exited immediately and `radar.py web` always timed out.
         subprocess.Popen(
-            [sys.executable, str(Path(__file__).resolve()), "serve", str(port)],
-            cwd=str(Path(__file__).parent.resolve()),
+            [sys.executable, str(_project_root / "radar.py"), "serve", str(port)],
+            cwd=str(_project_root),
             stdout=log_fd,
             stderr=subprocess.STDOUT,
             start_new_session=True,
