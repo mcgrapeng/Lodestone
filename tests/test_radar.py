@@ -244,7 +244,7 @@ def test_repo_slug_from_url():
 
 
 def test_top_5k_plus_data_shape():
-    """Verify the data shape the /api/top fallback pagination depends on."""
+    """Verify the repo record shape the snapshot payload depends on."""
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
         repos = [

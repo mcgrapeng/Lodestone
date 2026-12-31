@@ -159,7 +159,7 @@ def test_annotate_per_cli_default_false_when_not_in_map():
 
 def test_annotate_per_cli_omitted_keeps_legacy_behavior():
     """Existing callers passing no per_cli_map must NOT get the new keys at all
-    (no surface-area regression for /api/top or anyone else)."""
+    (no surprise keys for any payload consumer)."""
     rows = {"name": "affaan-m/ecc"}
     radar._annotate_local_installed(rows, {"affaan-m/ecc"}, set())
     assert rows["local_installed"] is True
