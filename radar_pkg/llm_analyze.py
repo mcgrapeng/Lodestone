@@ -53,14 +53,39 @@ import sys
 import time
 import urllib.error
 import urllib.request
+import threading
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 from radar_pkg import core
+from radar_pkg import rubric as _rubric
 from radar_pkg import settings as _settings
 
 
 _ANTHROPIC_URL = "https://api.anthropic.com/v1/messages"
 _ANTHROPIC_VERSION = "2023-06-01"
+
+# ponytail: 2026-12 — borrowed from duanyytop/agents-radar (MIT): per-call
+# token budgets instead of one blanket value, and a process-wide slot limiter
+# so a 250-repo summarize never fires 250 requests at once.
+LLM_TOKENS_DEFAULT = 900
+LLM_TOKENS_BATCH = 1400          # classification + rubric pass over a list
+LLM_CONCURRENCY = 5              # max in-flight requests per process
+LLM_RETRY_DELAYS = (5, 10, 20)   # seconds; 429 / connection failures only
+
+# ponytail: 2026-12 — process-wide slot limiter (borrowed from agents-radar).
+# analyze_many's ThreadPoolExecutor caps threads, but several summarize jobs or
+# direct analyze_one calls can overlap; the semaphore caps actual in-flight
+# requests regardless of call path.
+_SLOTS = threading.BoundedSemaphore(LLM_CONCURRENCY)
+
+# classification buckets from agents-radar, mapped onto Lodestone's taxonomy
+_TREND_BUCKETS = (
+    ("infra", "AI 基础工具（框架、SDK、推理引擎、开发工具、CLI）"),
+    ("agent", "AI 智能体 / 工作流（Agent 框架、自动化、多智能体）"),
+    ("app", "AI 应用（具体应用产品、垂直场景解决方案）"),
+    ("model", "大模型 / 训练（模型权重、训练框架、微调工具）"),
+    ("rag", "RAG / 知识（向量数据库、检索增强、知识管理）"),
+)
 
 
 def _config() -> tuple[str, dict]:
@@ -92,12 +117,26 @@ def _post_json(url: str, payload: dict, headers: dict, timeout: int = 60) -> dic
         headers={**headers, "Content-Type": "application/json"},
         method="POST",
     )
-    try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            return json.loads(resp.read())
-    except urllib.error.HTTPError as e:
-        body = e.read().decode("utf-8", errors="replace")
-        raise RuntimeError(f"{e.code} {e.reason}: {body[:200]}") from e
+    # ponytail: 2026-12 — retry ladder borrowed from agents-radar: a 429 clears
+    # in seconds, so retry it and connection failures; everything else is final.
+    last_err: Exception | None = None
+    for attempt in range(len(LLM_RETRY_DELAYS) + 1):
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                return json.loads(resp.read())
+        except urllib.error.HTTPError as e:
+            body = e.read().decode("utf-8", errors="replace")
+            err = RuntimeError(f"{e.code} {e.reason}: {body[:200]}")
+            if e.code != 429 or attempt == len(LLM_RETRY_DELAYS):
+                raise err from e
+            last_err = err
+        except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
+            err = RuntimeError(f"connection failed: {e}")
+            if attempt == len(LLM_RETRY_DELAYS):
+                raise err from e
+            last_err = err
+        time.sleep(LLM_RETRY_DELAYS[attempt])
+    raise last_err or RuntimeError("request failed")
 
 
 def detect_provider() -> str | None:
@@ -130,27 +169,57 @@ def detect_provider() -> str | None:
     return None
 
 
-def _build_prompt(name: str, readme: str, topics: list[str], lang: str | None) -> str:
-    """构造 5-dimension 分析 prompt。中文输出，与卡片其他中文描述一致。
-    ponytail: 2026-09 — 5 桶对齐用户需求: 是什么 / 能干什么 / 解决什么问题 /
-    同类竞品(每个竞品含优缺点) / 何时选它."""
-    # 截断 README 到 ~3000 字符 — Haiku 上下文 200k，限制只为省钱 + 提速
+def _build_prompt(
+    name: str,
+    readme: str,
+    topics: list[str],
+    lang: str | None,
+    *,
+    category_hint: str = "",
+) -> str:
+    """Construct the 5-bucket analysis prompt.
+
+    ponytail: 2026-12 — structure borrowed from duanyytop/agents-radar (MIT):
+    an explicit filter -> classify -> output sequence instead of one open-ended
+    "analyze this". Step 2 also asks for the five rubric axes whose weighted
+    combination is computed in code (radar_pkg.rubric), never by the model.
+    """
     excerpt = (readme or "")[:3000]
     topic_str = ", ".join(topics or []) or "—"
     lang_str = lang or "?"
-    return f"""你是 AI 工具评测助手。基于下面 GitHub 仓库的 README 摘录和主题标签，给出**严格 JSON**（不要 markdown fence，不要解释文字）的 5 维度分析。所有字段中文输出。
+    buckets = "\n".join(f"   - {bid}: {label}" for bid, label in _TREND_BUCKETS)
+    axes = "\n".join(
+        f"   - {a}: {_rubric.AXIS_LABELS[a]}" for a in _rubric.AXES
+    )
+    types = " / ".join(_rubric.TYPES)
+    hints = f"\n当前分类提示（仅供参考，可推翻并给出你判定的 bucket）：{category_hint}" if category_hint else ""
+    return f"""你是 AI 工具评测助手。下面是 GitHub 仓库 {name} 的 README 摘录与主题标签。请严格按三步走，只输出 JSON。
 
 仓库：{name}
 语言：{lang_str}
-主题标签：{topic_str}
+主题标签：{topic_str}{hints}
 
 README 摘录：
 \"\"\"
 {excerpt}
 \"\"\"
 
-输出 schema（**严格按此 5 个字段输出**）：
+**第一步（过滤/判定）**：判断这个仓库是否与 AI/ML 明确相关。与 AI 无关（通用前端框架、游戏、纯娱乐等）→ 把 "ai_relevant" 设为 false，其余字段留空即可。
+
+**第二步（分类）**：归入一个主要 bucket，以及给这个仓库在七类内容里挑一个 content_type。
+bucket 定义：
+{buckets}
+content_type 取其一：{types}
+
+**第三步（输出）**。先在心里按五轴各打 0-10 分，再填进 "axes"：
+{axes}
+
+输出 schema（严格按此字段输出，不要 markdown fence，不要解释文字）：
 {{
+  "ai_relevant": true,
+  "bucket": "agent",
+  "content_type": "tool_or_prompt",
+  "axes": {{"sig": 0, "nov": 0, "cred": 0, "reson": 0, "act": 0}},
   "what": "一句话定位这个项目是什么（30 字内，动词+对象+特色）",
   "can_do": "能干什么：列出 3-5 个具体能力/特性（80 字内，逗号分隔）",
   "problem": "解决什么问题：用户痛点是什么（50 字内）",
@@ -166,6 +235,7 @@ README 摘录：
 - alternatives 必须是 GitHub 上真实存在的项目,或行业公认的产品名（不允许编造）
 - pros/cons 来自客观事实或 README 描述,不要无中生有;每个竞品的优缺点各 1 句话
 - when_to_use 面向决策者（"选它如果 X,选 Y 如果 Z"）
+- axes 五轴各 0-10 整数；不要自己算总分（分数由程序加权得出）
 - 只输出 JSON,不要任何前后缀文字"""
 
 
@@ -194,8 +264,14 @@ def _extract_json(text: str) -> dict | None:
     return None
 
 
-def _normalize(d: dict | None) -> dict:
-    """把模型输出规整成 5d schema（缺字段填空串/空数组）。"""
+def _normalize(d: dict | None, *, source: str = "", tier: str = "") -> dict:
+    """把模型输出规整成 5 桶 + 可解释评分 schema。
+
+    ponytail: 2026-12 — score is never taken from the model. It is computed
+    from the five axes with radar_pkg.rubric weights, so it is reproducible
+    and can be explained (why_for). Extra keys: bucket, content_type, axes,
+    attention_score, attention_tier, attention_why.
+    """
     if not isinstance(d, dict):
         return {
             "what": "",
@@ -203,6 +279,13 @@ def _normalize(d: dict | None) -> dict:
             "problem": "",
             "alternatives": [],
             "when_to_use": "",
+            "bucket": "",
+            "content_type": "",
+            "axes": {},
+            "attention_score": 0,
+            "attention_tier": "",
+            "attention_why": "",
+            "ai_relevant": None,
         }
     alts_raw = d.get("alternatives") or []
     alts_norm = []
@@ -217,19 +300,40 @@ def _normalize(d: dict | None) -> dict:
             )
         elif isinstance(a, str) and a.strip():
             alts_norm.append({"name": a.strip()[:100], "pros": "", "cons": ""})
+    ct = _rubric.normalize_type(d.get("content_type"))
+    axes = _rubric.normalize_axes(d.get("axes"))
+    relevant = d.get("ai_relevant")
+    # Step 1 of the prompt is a filter: if the model says this is not an
+    # AI project, the attention score is forced to 0 regardless of axes.
+    if relevant is False:
+        score = 0
+        why = "与 AI 无关（过滤步骤）"
+    else:
+        score = _rubric.combine(axes, ct)
+        why = _rubric.why_for(ct, score)
+    resolved_tier = tier or _rubric.tier_for_source(source)
+    bucket = str(d.get("bucket") or "").strip()[:40]
     return {
         "what": str(d.get("what") or "").strip()[:200],
         "can_do": str(d.get("can_do") or "").strip()[:400],
         "problem": str(d.get("problem") or "").strip()[:200],
         "alternatives": alts_norm,
         "when_to_use": str(d.get("when_to_use") or "").strip()[:400],
+        "bucket": bucket,
+        "content_type": ct,
+        "axes": axes,
+        "attention_score": score,
+        "attention_tier": resolved_tier,
+        "attention_why": why,
+        # None when the model did not answer; callers treat None as "keep".
+        "ai_relevant": relevant if isinstance(relevant, bool) else None,
     }
 
 
 # =========================================================================
 # 各 backend 实现
 # =========================================================================
-def _call_anthropic(prompt: str, *, max_tokens: int = 800) -> str:
+def _call_anthropic(prompt: str, *, max_tokens: int = LLM_TOKENS_DEFAULT) -> str:
     """Claude Messages API. Reads api_key + model from settings."""
     _, fields = _config()
     api_key = fields.get("api_key", "")
@@ -255,7 +359,7 @@ def _call_anthropic(prompt: str, *, max_tokens: int = 800) -> str:
     return "\n".join(texts)
 
 
-def _call_openai(prompt: str, *, max_tokens: int = 800) -> str:
+def _call_openai(prompt: str, *, max_tokens: int = LLM_TOKENS_DEFAULT) -> str:
     """OpenAI Chat Completions API (custom base_url). Reads from settings."""
     _, fields = _config()
     api_key = fields.get("api_key", "")
@@ -279,7 +383,7 @@ def _call_openai(prompt: str, *, max_tokens: int = 800) -> str:
     return (choices[0].get("message") or {}).get("content", "")
 
 
-def _call_ollama(prompt: str, *, max_tokens: int = 800) -> str:
+def _call_ollama(prompt: str, *, max_tokens: int = LLM_TOKENS_DEFAULT) -> str:
     """Ollama /api/chat. Reads host + model from settings."""
     _, fields = _config()
     host = fields.get("host", "http://127.0.0.1:11434").rstrip("/")
@@ -295,22 +399,23 @@ def _call_ollama(prompt: str, *, max_tokens: int = 800) -> str:
     return (resp.get("message") or {}).get("content", "")
 
 
-def _dispatch(prompt: str) -> dict | None:
+def _dispatch(prompt: str, *, source: str = "") -> dict | None:
     """检测 backend 并调一次。失败返 None（不抛）。"""
     provider = detect_provider()
     if not provider:
         return None
-    try:
-        if provider == "anthropic":
-            raw = _call_anthropic(prompt)
-        elif provider == "openai":
-            raw = _call_openai(prompt)
-        else:  # ollama
-            raw = _call_ollama(prompt)
-        return _normalize(_extract_json(raw))
-    except Exception as e:
-        print(f"  [llm] {provider} call failed: {e}", file=sys.stderr)
-        return None
+    with _SLOTS:  # ponytail: 2026-12 — cap in-flight requests at LLM_CONCURRENCY
+        try:
+            if provider == "anthropic":
+                raw = _call_anthropic(prompt)
+            elif provider == "openai":
+                raw = _call_openai(prompt)
+            else:  # ollama
+                raw = _call_ollama(prompt)
+            return _normalize(_extract_json(raw), source=source)
+        except Exception as e:
+            print(f"  [llm] {provider} call failed: {e}", file=sys.stderr)
+            return None
 
 
 # =========================================================================
@@ -339,12 +444,17 @@ def analyze_one(
     topics: list | None = None,
     lang: str | None = None,
     stars: int = 0,
+    category_hint: str = "",
+    source: str = "",
     cache: dict | None = None,
     force: bool = False,
 ) -> dict | None:
     """单 repo LLM 分析。cache=None 时用全局文件缓存。
     跳过条件：stars < _min_stars() / 缓存命中 / 非 GitHub。
-    失败返 None（前端降级到 3 桶 README 摘要）。"""
+    失败返 None（前端降级到 3 桶 README 摘要）。
+    category_hint: the repo's best_category, passed to the classify step.
+    source: feeds the rubric tier (github=community, arxiv=research, ...).
+    """
     if not name or "/" not in name:
         return None
     if stars < _min_stars() and not force:
@@ -353,15 +463,15 @@ def analyze_one(
     key = name.lower()
     if not force and key in cache:
         return cache[key]
-    prompt = _build_prompt(name, readme, topics or [], lang)
-    result = _dispatch(prompt)
+    prompt = _build_prompt(name, readme, topics or [], lang, category_hint=category_hint)
+    result = _dispatch(prompt, source=source)
     if result:
         cache[key] = result
         cache[key]["_analyzed_at"] = time.strftime("%Y-%m-%dT%H:%M:%S")
     return result
 
 
-def analyze_many(repos: list, max_workers: int = 4) -> int:
+def analyze_many(repos: list, max_workers: int = LLM_CONCURRENCY) -> int:
     """批量分析：并发探测 + 调 LLM + 落盘。返回成功数量。
     输入 repos: list of {name, readme, topics, lang, stars}。
     ponytail: 2026-09 — 每完成 N 条写一次 llm_status.json(current/total/analyzed),
@@ -454,6 +564,8 @@ def analyze_many(repos: list, max_workers: int = 4) -> int:
                 topics=r.get("topics") or [],
                 lang=r.get("lang"),
                 stars=r.get("stars") or 0,
+                category_hint=r.get("category_hint") or "",
+                source=r.get("source") or "",
                 cache=cache,
             ): r["name"]
             for r in todo

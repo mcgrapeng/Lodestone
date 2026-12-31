@@ -236,11 +236,14 @@ def _run_llm_analysis(repos: list) -> int:
                     "topics": r.get("topics") or [],
                     "lang": r.get("lang"),
                     "stars": r.get("stars") or 0,
+                    # ponytail: 2026-12 — feed the classify step + rubric tier
+                    "category_hint": r.get("best_category") or "",
+                    "source": r.get("source") or "",
                 }
             )
     if not llm_inputs:
         return 0
-    n = analyze_many(llm_inputs, max_workers=4)
+    n = analyze_many(llm_inputs)  # worker count defaults to LLM_CONCURRENCY
     try:
         llm_cache = _load_llm_cache()
     except Exception:

@@ -50,6 +50,14 @@ export interface Repo {
       cons: string
     }>
     when_to_use?: string              //   【何时选它】决策建议
+    // 2026-12 — explainable attention rubric (radar_pkg/rubric.py)
+    bucket?: string                   //   LLM classify step (infra/agent/app/model/rag)
+    content_type?: string             //   one of the 7 rubric content types
+    axes?: Record<string, number>     //   sig/nov/cred/reson/act, each 0-10
+    attention_score?: number          //   0-100, combined in code, never by the model
+    attention_tier?: string           //   source trust tier (official/research/community/...)
+    attention_why?: string            //   e.g. "工具与提示词 · 有实质增量，值得关注"
+    ai_relevant?: boolean | null      //   false => filter step says useless for AI readers
   }
 }
 

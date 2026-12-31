@@ -288,10 +288,25 @@ export function RepoDrawer({ repo, open, onClose, onRepoChanged }: RepoDrawerPro
                   降级到 summary_sections（README 拆分 + 同 topic 匹配），缺桶不渲染。 */}
               <div className="mb-3 flex items-center justify-between">
                 <h3 className="text-sm font-semibold text-white">详细介绍</h3>
-                <span className="text-[11px] text-foreground-subtle">
-                  {repo.analysis_5d ? 'LLM 决策分析' : 'README 智能摘要'}
-                </span>
+                <div className="flex items-center gap-2">
+                  {repo.analysis_5d?.attention_score != null && (
+                    <span
+                      className="chip text-[11px]"
+                      title={`axes=${JSON.stringify(repo.analysis_5d?.axes ?? {})} tier=${repo.analysis_5d?.attention_tier ?? '—'}`}
+                    >
+                      关注度 {repo.analysis_5d.attention_score}
+                    </span>
+                  )}
+                  <span className="text-[11px] text-foreground-subtle">
+                    {repo.analysis_5d ? 'LLM 决策分析' : 'README 智能摘要'}
+                  </span>
+                </div>
               </div>
+              {repo.analysis_5d?.attention_why && (
+                <p className="-mt-1 mb-3 text-[11px] leading-relaxed text-foreground-subtle">
+                  {repo.analysis_5d.attention_why}
+                </p>
+              )}
               <div className="card-surface space-y-4 p-4">
                 <DetailBucket
                   label="是什么"
