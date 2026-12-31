@@ -205,11 +205,13 @@ def test_api_gain_orders_by_delta_desc():
         ]
         db.upsert_repos(conn, repos)
         cur = conn.cursor()
-        # prev window (-20h cutoff): snapshots at -22h → r0=950, r1=400, r2=1900
+        # snapshot_stars() truncates to midnight, so a "yesterday" row can be up
+        # to 48h old. Match serve.py's production windows (44h prev / 26h recent)
+        # and place the prev snapshot at -50h so it is always before the 44h cutoff.
         for i, s in enumerate([950, 400, 1900]):
             cur.execute(
                 "INSERT INTO repo_stars_history (repo_name, stars, snapshot_at) "
-                "VALUES (%s, %s, NOW() - INTERVAL '22 hours')",
+                "VALUES (%s, %s, NOW() - INTERVAL '50 hours')",
                 (f"owner/r{i}", s),
             )
         conn.commit()
@@ -217,7 +219,7 @@ def test_api_gain_orders_by_delta_desc():
         db.snapshot_stars(conn, [f"owner/r{i}" for i in range(3)])
         conn.commit()
         out = db.query_gain(
-            conn, prev_ago="20 hours", recent_ago="4 hours", min_delta=0, size=10
+            conn, prev_ago="44 hours", recent_ago="26 hours", min_delta=0, size=10
         )
         ours = [r for r in out["gainers"] if r["name"].startswith("owner/r")]
         assert len(ours) == 3
@@ -270,14 +272,14 @@ def test_api_gain_filters_non_ai_relevant():
         for n in ("owner/ai", "owner/rand"):
             cur.execute(
                 "INSERT INTO repo_stars_history (repo_name, stars, snapshot_at) "
-                "VALUES (%s, 50, NOW() - INTERVAL '22 hours')",
+                "VALUES (%s, 50, NOW() - INTERVAL '50 hours')",
                 (n,),
             )
         conn.commit()
         db.snapshot_stars(conn, ["owner/ai", "owner/rand"])  # recent window rows
         conn.commit()
         out = db.query_gain(
-            conn, prev_ago="20 hours", recent_ago="4 hours", min_delta=0, size=100
+            conn, prev_ago="44 hours", recent_ago="26 hours", min_delta=0, size=100
         )
         names = [r["name"] for r in out["gainers"]]
         assert "owner/rand" not in names, "non-AI repo must not appear in /api/gain"
