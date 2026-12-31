@@ -56,6 +56,41 @@ describe('SearchResults server-side search', () => {
     expect(view.container.textContent).toContain('owner/')
   })
 
+  it('reports the server total to the tab badge via onCount', async () => {
+    vi.spyOn(api, 'searchRepos').mockResolvedValue({
+      repos: [repo({ name: 'only/one' })],
+      total: 99,
+      q: 'agent',
+      source: 'pg',
+    })
+    const onCount = vi.fn()
+    render(
+      <SearchResults
+        snapshot={snapshot}
+        filters={filters}
+        onFiltersChange={() => {}}
+        onOpen={() => {}}
+        onCount={onCount}
+      />,
+    )
+    await waitFor(() => expect(onCount).toHaveBeenCalledWith(99))
+  })
+
+  it('falls back to the client count when the server fails', async () => {
+    vi.spyOn(api, 'searchRepos').mockRejectedValue(new Error('offline'))
+    const onCount = vi.fn()
+    render(
+      <SearchResults
+        snapshot={snapshot}
+        filters={filters}
+        onFiltersChange={() => {}}
+        onOpen={() => {}}
+        onCount={onCount}
+      />,
+    )
+    await waitFor(() => expect(onCount).toHaveBeenCalledWith(1))
+  })
+
   it('does not call /api/search for an empty query', () => {
     const spy = vi.spyOn(api, 'searchRepos').mockResolvedValue({ repos: [], total: 0, q: '' })
     render(

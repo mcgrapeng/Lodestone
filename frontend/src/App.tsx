@@ -17,7 +17,7 @@ import { Skeleton } from './components/Skeleton'
 import { CrawlProgress } from './components/CrawlProgress'
 import { TabNav, type TabId } from './components/TabNav'
 import { api } from './lib/api'
-import { matchRepo, sourceOf, type RepoFilters, type SortKey, type SourceKind, type SourceCounts } from './lib/filters'
+import { sourceOf, type RepoFilters, type SortKey, type SourceKind, type SourceCounts } from './lib/filters'
 import { useUrlState } from './lib/useUrlState'
 import type {
   CrawlProgress as CrawlProgressT,
@@ -274,22 +274,12 @@ export function App() {
     return parts.join(' · ')
   }, [sourceCounts])
 
-  // 搜索 tab 徽标计数 — 与 SearchResults 的池子同口径（hot_now + 分类去重）
-  const searchCount = useMemo(() => {
-    if (!snapshot || !url.q) return 0
-    const q = url.q
-    const seen = new Set<string>()
-    let n = 0
-    for (const r of snapshot.hot_now) {
-      if (!seen.has(r.name)) { seen.add(r.name); if (matchRepo(r, q)) n++ }
-    }
-    for (const c of snapshot.categories) {
-      for (const r of c.repos) {
-        if (!seen.has(r.name)) { seen.add(r.name); if (matchRepo(r, q)) n++ }
-      }
-    }
-    return n
-  }, [snapshot, url.q])
+  // 搜索 tab 徽标计数 — SearchResults 页面把真实命中数(服务端 total 或
+  // 客户端池子)报上来,避免两处口径不一致;空查询时回落到 0。
+  const [searchCount, setSearchCount] = useState(0)
+  useEffect(() => {
+    if (!url.q) setSearchCount(0)
+  }, [url.q])
 
   function openRepo(repo: Repo) {
     setDrawerRepo(repo)
@@ -530,6 +520,7 @@ export function App() {
                 filters={filters}
                 onFiltersChange={patchFilters}
                 onOpen={openRepo}
+                onCount={setSearchCount}
               />
             )}
 

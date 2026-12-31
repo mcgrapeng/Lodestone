@@ -29,12 +29,16 @@ export function RepoCard({ repo, variant = 'grid', onOpen }: RepoCardProps) {
   // multiple installs can be in flight concurrently without the later `finally
   // setBusy(null)` un-disabling an earlier sibling that's still mid-flight.
   const [busy, setBusy] = useState<Set<Cli>>(new Set())
+  const [installError, setInstallError] = useState<string | null>(null)
   async function toggleInstall(name: string, url: string, target: Cli) {
     setBusy((prev) => new Set(prev).add(target))
+    setInstallError(null)
     try {
       await api.installToTarget(name, url, target)
     } catch (e) {
-      console.error(e)
+      // ponytail: 2026-12 — previously console-only, so a failed one-click install
+      // looked identical to a no-op. Surface it on the card.
+      setInstallError((e as Error).message)
     } finally {
       setBusy((prev) => {
         const next = new Set(prev)
@@ -83,6 +87,16 @@ export function RepoCard({ repo, variant = 'grid', onOpen }: RepoCardProps) {
                 <Plus className="h-2.5 w-2.5" /> 可装
               </span>
             )}
+            {repo.is_early_signal && (
+              <span className="chip text-[10px] text-success" title="星速处于高位且星数还不大">
+                新秀
+              </span>
+            )}
+            {repo.noise_reason && (
+              <span className="chip text-[10px] text-warning" title={`排序提示：${repo.noise_reason}`}>
+                噪音
+              </span>
+            )}
           </div>
           <p className="mt-1 line-clamp-2 text-sm text-foreground-muted">{displayName}</p>
           {topics.length > 0 && (
@@ -111,6 +125,11 @@ export function RepoCard({ repo, variant = 'grid', onOpen }: RepoCardProps) {
           )}
           <ExternalLink className="h-3.5 w-3.5 text-foreground-subtle transition group-hover:text-primary" />
         </div>
+        {installError && (
+          <span role="alert" className="max-w-[160px] truncate text-[10px] text-error">
+            安装失败：{installError}
+          </span>
+        )}
         {/* ponytail: 2026-09 P2 — 4 platform dots. stopPropagation prevents the
             outer <button>'s onOpen handler from firing when a dot is clicked. */}
         <div
@@ -178,6 +197,16 @@ export function RepoCard({ repo, variant = 'grid', onOpen }: RepoCardProps) {
               <Flame className="h-2.5 w-2.5" /> Trending
             </span>
           )}
+          {repo.is_early_signal && (
+            <span className="chip text-[10px] text-success" title="星速处于高位且星数还不大">
+              新秀
+            </span>
+          )}
+          {repo.noise_reason && (
+            <span className="chip text-[10px] text-warning" title={`排序提示：${repo.noise_reason}`}>
+              噪音
+            </span>
+          )}
         </div>
       </div>
       <p className="mt-2 line-clamp-2 text-sm leading-relaxed text-foreground-muted">{displayName}</p>
@@ -211,6 +240,14 @@ export function RepoCard({ repo, variant = 'grid', onOpen }: RepoCardProps) {
           </span>
         )}
       </div>
+      {installError && (
+        <div
+          role="alert"
+          className="absolute inset-x-2 bottom-9 truncate rounded bg-background-muted px-2 py-1 text-[10px] text-error"
+        >
+          安装失败：{installError}
+        </div>
+      )}
       {/* ponytail: 2026-09 P2 — 4 platform dots (grid variant, pinned bottom-right
           so they don't crowd the header chips). stopPropagation keeps the card's
           onOpen from firing when a dot is clicked. */}

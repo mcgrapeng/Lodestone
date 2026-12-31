@@ -12,12 +12,15 @@ export interface SearchResultsProps {
   filters: RepoFilters
   onFiltersChange: (patch: Partial<RepoFilters>) => void
   onOpen: (repo: Repo) => void
+  /** Called with the server total (or the client-pool count on fallback) so the
+   *  TabNav badge agrees with the number shown on this page. */
+  onCount?: (n: number) => void
 }
 
 // ponytail: 全局统一搜索视图 — hot_now + 全部分类去重后一起筛。
 // 替代旧版「每个 section 各自过滤」（GainersSection 只过滤当前页的隐性 bug 也一并消灭：
 // 搜索语义现在只发生在这里，跨页数据全覆盖）。
-export function SearchResults({ snapshot, filters, onFiltersChange, onOpen }: SearchResultsProps) {
+export function SearchResults({ snapshot, filters, onFiltersChange, onOpen, onCount }: SearchResultsProps) {
   // 全量仓库池（去重）— useMemo，输入不变不重算
   const pool = useMemo(() => {
     const seen = new Set<string>()
@@ -53,6 +56,7 @@ export function SearchResults({ snapshot, filters, onFiltersChange, onOpen }: Se
           if (cancelled) return
           setServerHits(res.repos)
           setServerTotal(res.total)
+          onCount?.(res.total)
         })
         .catch(() => {
           if (!cancelled) setServerHits(null)
@@ -62,7 +66,7 @@ export function SearchResults({ snapshot, filters, onFiltersChange, onOpen }: Se
       cancelled = true
       clearTimeout(t)
     }
-  }, [filters.query])
+  }, [filters.query, onCount])
 
   const results = useMemo(() => {
     if (serverHits) {
@@ -71,6 +75,13 @@ export function SearchResults({ snapshot, filters, onFiltersChange, onOpen }: Se
     }
     return applyFilters(pool, filters)
   }, [pool, filters, serverHits])
+
+  // keep the tab badge in sync with what this page actually shows (server total
+  // above, client pool count when the API is unavailable).
+  useEffect(() => {
+    if (serverTotal != null) onCount?.(serverTotal)
+    else onCount?.(results.length)
+  }, [serverTotal, results.length, onCount])
 
   const availableSources = useMemo(() => {
     const seen = new Set<SourceKind>()
