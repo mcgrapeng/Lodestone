@@ -6,8 +6,8 @@ variables that are already set in the shell (shell wins, like docker --env-file)
 
 Why: gh CLI honors GH_TOKEN/GITHUB_TOKEN from the environment, which is a
 non-interactive alternative to `gh auth login` (the stored token can expire —
-see 2026-09 incident). Also feeds JINA_API_KEY / FIRECRAWL_API_KEY to the
-scraper adapters. Secrets never go into config.toml (it's committed).
+see 2026-09 incident). Also feeds JINA_API_KEY to the scraper adapters.
+Secrets never go into config.toml (it's committed).
 """
 from __future__ import annotations
 

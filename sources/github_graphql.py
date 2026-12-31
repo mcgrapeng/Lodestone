@@ -2,7 +2,8 @@
 """GitHub GraphQL batch search — N queries per HTTP request via field aliases.
 
 Why: REST search (`gh api search/repositories`) is capped at 30 req/min, and the
-crawl needs ~204 queries — 204 × (2s pace + latency) ≈ 12 minutes. GraphQL
+crawl needs ~420 queries (202 category + 220 pool + 5 new-star) — each costs a
+2s pace + latency serially, ≈ 12 minutes. GraphQL
 rate-limits by POINTS (5000/hour, search ≈ 1-2 points each) and allows aliasing
 many `search(...)` fields into ONE request document:
 
@@ -14,7 +15,7 @@ many `search(...)` fields into ONE request document:
       ...
     }
 
-204 queries → ~14 requests → 搜索阶段 12 分钟 ≈ 1 分钟。
+~420 queries → a few dozen batched requests → 搜索阶段 12 分钟 ≈ 3 分钟。
 
 Known trade-off: GraphQL search has NO sort parameter (best-match relevance
 only, vs REST's sort=stars). Callers that need star ordering sort locally —

@@ -3,7 +3,7 @@
 # 所有 engine 的超时 / User-Agent / 优先级 / 选择策略都在这里改
 # 不需要改 Python 代码，重启 `./radar.py crawl` 或 dev server 生效
 #
-# Secrets (FIRECRAWL_API_KEY 等) 不在本文件 — 放 .env（已 gitignore）
+# Secrets (JINA_API_KEY / GH_TOKEN 等) 不在本文件 — 放 .env（已 gitignore）
 # ──────────────────────────────────────────────────────────────────
 
 [orchestrator]

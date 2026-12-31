@@ -3,7 +3,7 @@
 
 2026-09: 不是所有 GitHub 项目都支持安装为 skill。Claude Code / Codex CLI 的
 skill 格式约定：仓库根或子目录有 SKILL.md（少数项目用 skill.md / SKILL.yaml）。
-本模块在爬取期并发探测 GitHub raw 端点，把结果写入 data/skill_probe.json 缓存；
+本模块在爬取期并发探测 GitHub raw 端点，把结果写入 data/skill_probe_cache.json 缓存；
 repo 字段 is_skill 由 crawl 读缓存写入快照 / PG，前端据此门控安装按钮。
 
 probed 策略（按优先级，单 repo 至多 3 次 HTTP）：
@@ -128,7 +128,7 @@ def _head_ok(url: str, timeout: int = 8) -> bool:
 
 
 def _load_cache() -> dict:
-    """读 data/skill_probe.json — 损坏/缺失返回空 dict。"""
+    """读 data/skill_probe_cache.json — 损坏/缺失返回空 dict。"""
     if not core.SKILL_PROBE_CACHE.exists():
         return {}
     try:

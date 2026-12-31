@@ -3,6 +3,9 @@
 # --- Postgres mode (recommended: history + 24h star gain + pagination) ---
 pg8000>=1.30
 
+# --- Python 3.10 only: tomllib backport for config.toml parsing ---
+tomli>=2.0; python_version < "3.11"
+
 # --- Stronger scrapers for github.com/trending (any subset; auto-detected) ---
 # Without these, radar falls back to plain urllib — still works, just less robust
 # on JS-heavy or bot-checked pages. Each adapter exposes is_available() + scrape(url)

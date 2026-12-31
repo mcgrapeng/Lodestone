@@ -324,6 +324,10 @@ from radar_pkg.match import _annotate_local_installed, _build_plugin_segs, _inst
 _SERVE_STARTED_AT = time.time()
 
 
+class _BadRequest(Exception):
+    """Malformed HTTP request body — handlers map this to 400, not 500."""
+
+
 # ponytail: 2026-09 — /yz:ai skill 通过 /api/restart 触发的服务端重启工具。流程:
 #   1. 找占住目标端口的进程 PID (lsof -iTCP:port)
 #   2. SIGTERM 让它优雅退出; 5s 后还活着就 SIGKILL
@@ -570,12 +574,18 @@ def serve(port=8765):
             try:
                 length = int(self.headers.get("Content-Length", 0))
             except (TypeError, ValueError):
-                raise ValueError("invalid Content-Length")
+                raise _BadRequest("invalid Content-Length")
             if not length:
                 return {}
             if length < 0 or length > self._MAX_BODY:
-                raise ValueError(f"request body too large (max {self._MAX_BODY} bytes)")
-            return json.loads(self.rfile.read(length).decode("utf-8"))
+                raise _BadRequest(f"request body too large (max {self._MAX_BODY} bytes)")
+            try:
+                body = json.loads(self.rfile.read(length).decode("utf-8"))
+            except (UnicodeDecodeError, json.JSONDecodeError) as e:
+                raise _BadRequest(f"invalid JSON body: {e}")
+            if not isinstance(body, dict):
+                raise _BadRequest("JSON body must be an object")
+            return body
 
         # ponytail: /zp 一键体验 — serve 不再是纯 API：非 /api 的 GET 直接托管
         # frontend/dist 构建产物（前端 BASE='' 同源相对路径，无需 Vite）。
@@ -670,6 +680,7 @@ def serve(port=8765):
                     "port": self.server.server_address[1],
                     "pid": os.getpid(),
                     "uptime_seconds": round(time.time() - _SERVE_STARTED_AT, 1),
+                    "db": bool(db._DB_OK),
                 })
                 return
             # ponytail: settings UI 持久化层。无文件返 null + updated_at。
@@ -1297,6 +1308,8 @@ def serve(port=8765):
                         return
                     _settings.save(body)
                     self._json({"ok": True})
+                except _BadRequest as e:
+                    self._json({"ok": False, "error": str(e)}, status=400)
                 except Exception as e:
                     self._json({"ok": False, "error": str(e)}, status=500)
                 return
@@ -1363,6 +1376,8 @@ def serve(port=8765):
                         self._json({"ok": False, "error": f"upstream {e.code}: {body_text}"})
                     except Exception as e:
                         self._json({"ok": False, "error": str(e)})
+                except _BadRequest as e:
+                    self._json({"ok": False, "error": str(e)}, status=400)
                 except Exception as e:
                     self._json({"ok": False, "error": str(e)}, status=500)
                 return
@@ -1372,13 +1387,14 @@ def serve(port=8765):
             # 返回 {"status": "restarting"}. 子进程完成 kill → 新 serve 启动.
             if self.path == "/api/restart":
                 try:
-                    port = 8765
-                    # Allow ?port=N override
-                    from urllib.parse import urlparse as _up
+                    # Default to the port this server actually listens on (so a
+                    # RADAR_PORT / fallback port survives a restart); ?port=N wins.
+                    port = self.server.server_address[1]
+                    from urllib.parse import urlparse as _up, parse_qs as _pq
                     q = _up(self.path).query
-                    if "port=" in q:
+                    if "port" in _pq(q):
                         try:
-                            port = int(q.split("port=")[1].split("&")[0])
+                            port = int(_pq(q)["port"][0])
                         except Exception:
                             pass
                     log_fd = os.open(

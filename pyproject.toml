@@ -3,12 +3,16 @@ requires = ["setuptools>=68", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
+# NOTE: the PyPI name "lodestone" belongs to an unrelated Minecraft project, so
+# this distribution is not published. Install from the repo; for the optional
+# MCP server install the SDK directly (`pip install mcp`).
 name = "lodestone"
 version = "2.0.0a1"
 description = "Self-hosted radar for AI repos, models and skills"
 requires-python = ">=3.10"
 dependencies = [
     "pg8000>=1.30",
+    "tomli>=2.0; python_version < '3.11'",
 ]
 
 [project.optional-dependencies]

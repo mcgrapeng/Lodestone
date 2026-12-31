@@ -7,8 +7,8 @@ Tools (all read-only, no installs, no crawls):
   - list_local()                    installed skills across CLIs
 
 Uses `mcp.server.fastmcp.FastMCP` from modelcontextprotocol/python-sdk (MIT),
-an optional dependency: `pip install lodestone[mcp]` then run
-`python3 radar.py mcp`. Without the SDK the module imports lazily so the rest
+an optional dependency: `pip install mcp` (or `pip install -e '.[mcp]'` from
+a checkout) then run `python3 radar.py mcp`. Without the SDK the module imports lazily so the rest
 of Lodestone is unaffected.
 """
 
@@ -140,7 +140,7 @@ def main() -> int:
         server = build_server()
     except ImportError:
         print(
-            "[mcp] MCP SDK not installed — pip install 'lodestone[mcp]' (or pip install mcp)",
+            "[mcp] MCP SDK not installed — pip install mcp",
             file=sys.stderr,
         )
         return 2

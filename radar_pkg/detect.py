@@ -24,7 +24,10 @@ _SKILL_PLATFORM_PATHS: dict[str, str] = {
     "easycode": "~/.easycode/skills",
 }
 try:  # ponytail: config.toml 覆盖/扩展 — 解析失败静默回退内置表(爬虫配置同理)
-    import tomllib as _tomllib
+    try:
+        import tomllib as _tomllib
+    except ImportError:  # Python 3.10 — tomli shim (same as scrapers/config_loader.py)
+        import tomli as _tomllib  # type: ignore[import-not-found]
 
     with open(core.ROOT / "config.toml", "rb") as _f:
         _cfg = _tomllib.load(_f)

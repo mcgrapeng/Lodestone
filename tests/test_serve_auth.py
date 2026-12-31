@@ -105,6 +105,55 @@ def test_loopback_stays_open():
             p.kill()
 
 
+def _post_raw(port: int, path: str, body: bytes) -> int:
+    req = urllib.request.Request(
+        f"http://127.0.0.1:{port}{path}",
+        data=body,
+        method="POST",
+        headers={"Content-Type": "application/json"},
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=5) as r:
+            return r.status
+    except urllib.error.HTTPError as e:
+        return e.code
+
+
+def test_malformed_json_body_is_400_not_500():
+    """A truncated / non-object JSON body is a client error on every POST route."""
+    port = _free_port()
+    p = _spawn({}, port)
+    try:
+        assert _wait_port(port), "serve did not bind"
+        assert _post_raw(port, "/api/settings", b"{not json") == 400
+        assert _post_raw(port, "/api/settings", b"[1,2]") == 400
+        assert _post_raw(port, "/api/install", b"{") == 400
+    finally:
+        p.terminate()
+        try:
+            p.wait(timeout=3)
+        except Exception:
+            p.kill()
+
+
+def test_health_reports_db_flag():
+    port = _free_port()
+    p = _spawn({}, port)
+    try:
+        assert _wait_port(port), "serve did not bind"
+        import json as _json
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/health", timeout=5) as r:
+            body = _json.loads(r.read())
+        assert body.get("ok") is True
+        assert isinstance(body.get("db"), bool)
+    finally:
+        p.terminate()
+        try:
+            p.wait(timeout=3)
+        except Exception:
+            p.kill()
+
+
 def test_install_rejects_non_github_url():
     from radar_pkg.install import install_skill_from_github
 

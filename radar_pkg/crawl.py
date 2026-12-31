@@ -577,10 +577,10 @@ def _crawl_inner(with_llm: bool = False):
         print("[crawl] scrapers: none (scrapers/ package missing; urllib only)")
     cat_results = []
 
-    # ponytail: 2026-09 — GraphQL 批量搜索。全部 GitHub query（20 分类 ~119 条 +
-    # 5k+ pass 85 条）先收集、去重、分批并行执行（分类批 6×first:30，5k 批
-    # 8×first:50；失败批对半拆分重试）。实测搜索阶段 ~12 分钟（串行 REST）→
-    # ~3 分钟（2026-09 全量验证：204 query 中 189 个走 GraphQL，15 个 REST 兜底）。
+    # ponytail: 2026-09 — GraphQL 批量搜索。全部 GitHub query（分类 202 条 +
+    # 5k+ pool 220 条 + new-star 5 条）先收集、分批并行执行（分类批 6×first:30，
+    # 5k 批 8×first:50；失败批对半拆分重试）。实测搜索阶段 ~12 分钟（串行 REST）→
+    # ~3 分钟（全量验证：绝大多数 query 走 GraphQL，个别 REST 兜底）。
     # GraphQL 彻底失败的 query 回退 REST gh_search（自适应 pace + HTML 兜底）。
     _search_t0 = time.monotonic()
     _all_gh_queries = [q for cat in CATEGORIES for q in cat.get("queries", [])]

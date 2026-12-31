@@ -136,9 +136,22 @@ _SKILL_PLATFORM_PATHS = _detect._SKILL_PLATFORM_PATHS
 
 
 def _parse_port() -> int:
-    """共用:解析 `radar.py serve 8765` / `restart 8766` 的可选端口参数。"""
+    """Shared port resolution: positional arg > RADAR_PORT env > default 8765.
+
+    Used by serve / restart / web. The CLI arg still wins so an explicit
+    `radar.py serve 9000` behaves as before.
+    """
+    env_port = os.environ.get("RADAR_PORT", "").strip()
+    default_port = 8765
+    if env_port:
+        try:
+            parsed = int(env_port)
+            if 0 < parsed < 65536:
+                default_port = parsed
+        except ValueError:
+            pass
     parser = argparse.ArgumentParser(prog="radar.py", add_help=False)
-    parser.add_argument("port", nargs="?", type=int, default=8765)
+    parser.add_argument("port", nargs="?", type=int, default=default_port)
     return parser.parse_known_args(sys.argv[2:])[0].port
 
 

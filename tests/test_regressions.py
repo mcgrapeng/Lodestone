@@ -155,6 +155,26 @@ def test_read_body_has_size_cap():
     src = Path("radar_pkg/serve.py").read_text()
     assert "_MAX_BODY" in src
     assert "request body too large" in src
+    assert "_BadRequest" in src
+
+
+def test_parse_port_honors_radar_port_env_and_cli_wins():
+    """`RADAR_PORT` from .env must be the default; an explicit CLI arg still wins."""
+    import os
+    import radar
+
+    with patch.object(sys, "argv", ["radar.py", "serve"]), patch.dict(
+        os.environ, {"RADAR_PORT": "9100"}
+    ):
+        assert radar._parse_port() == 9100
+    with patch.object(sys, "argv", ["radar.py", "serve", "9001"]), patch.dict(
+        os.environ, {"RADAR_PORT": "9100"}
+    ):
+        assert radar._parse_port() == 9001
+    with patch.object(sys, "argv", ["radar.py", "serve"]), patch.dict(
+        os.environ, {"RADAR_PORT": ""}
+    ):
+        assert radar._parse_port() == 8765
 
 
 if __name__ == "__main__":
