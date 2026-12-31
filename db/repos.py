@@ -20,6 +20,11 @@ def _dicts(cur):
             if hasattr(v, "isoformat"):
                 v = v.isoformat()
             d[k] = v
+        # 2026-12: the frontend Repo type reads `desc`; PG stores `description`.
+        # Alias once here so every PG-backed endpoint (data/categories/gain/search)
+        # matches the JSON snapshot shape (RepoCard / matchRepo / RepoDrawer).
+        if "description" in d and "desc" not in d:
+            d["desc"] = d["description"]
         out.append(d)
     return out
 
@@ -61,6 +66,7 @@ def upsert_repos(conn, repos: Iterable[dict]):
             json.dumps(r.get("analysis_5d") or {})  # 2026-09 — LLM 5 维度决策分析
             if r.get("analysis_5d")
             else None,
+            r.get("source") or None,
         )
         for r in repos
     ]
@@ -69,8 +75,8 @@ def upsert_repos(conn, repos: Iterable[dict]):
         INSERT INTO repos (name, full_name, url, description, desc_zh,
                            stars, forks, lang, topics, best_category,
                            pushed_at, updated_at, is_ai_relevant, stars_today,
-                           is_skill, summary_sections_json, analysis_5d_json)
-        VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+                           is_skill, summary_sections_json, analysis_5d_json, source)
+        VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
         ON CONFLICT (name) DO UPDATE SET
           stars         = EXCLUDED.stars,
           forks         = EXCLUDED.forks,
@@ -88,6 +94,8 @@ def upsert_repos(conn, repos: Iterable[dict]):
           is_skill      = EXCLUDED.is_skill,
           summary_sections_json = COALESCE(EXCLUDED.summary_sections_json, repos.summary_sections_json),
           analysis_5d_json      = COALESCE(EXCLUDED.analysis_5d_json, repos.analysis_5d_json),
+          -- 2026-12: keep the first provenance; a later source without a value must not clear it.
+          source        = COALESCE(EXCLUDED.source, repos.source),
           last_seen_at  = NOW()
     """,
         rows,
@@ -146,7 +154,7 @@ def query_all_repos_for_summarize(conn):
         """
         SELECT name, url, description, desc_zh, stars, forks, lang, topics,
                pushed_at, updated_at, trending, first_seen_at, stars_today,
-               is_skill,
+               is_skill, source,
                summary_sections_json AS summary_sections,
                analysis_5d_json AS analysis_5d
         FROM repos
@@ -164,7 +172,7 @@ def query_hot_now(conn, limit: int = 40):
         """
         SELECT name, url, description, desc_zh, stars, forks, lang, topics,
                pushed_at, updated_at, trending, first_seen_at, stars_today,
-               is_skill,
+               is_skill, source,
                summary_sections_json AS summary_sections,
                analysis_5d_json AS analysis_5d
         FROM repos WHERE is_ai_relevant
@@ -188,7 +196,7 @@ def query_categories(conn):
     cur.execute("""
         SELECT best_category, name, url, description, desc_zh, stars, forks,
                lang, topics, pushed_at, updated_at, trending, first_seen_at, stars_today,
-               is_skill,
+               is_skill, source,
                summary_sections_json AS summary_sections,
                analysis_5d_json AS analysis_5d
         FROM repos
@@ -276,7 +284,7 @@ def query_gain(
                    r.topics, r.pushed_at, c.delta_24h, c.cold_start,
                    r.summary_sections_json AS summary_sections,
                    r.analysis_5d_json AS analysis_5d,
-                   r.is_skill, r.stars_today
+                   r.is_skill, r.stars_today, r.source
             FROM combined c
             JOIN repos r ON r.name = c.name
         )
@@ -373,7 +381,7 @@ def query_search(conn, q: str, limit: int = 30, offset: int = 0) -> dict:
         """
         SELECT name, url, description, desc_zh, stars, forks, lang, topics,
                pushed_at, updated_at, trending, first_seen_at, stars_today,
-               is_skill, best_category,
+               is_skill, best_category, source,
                summary_sections_json AS summary_sections,
                analysis_5d_json AS analysis_5d,
                GREATEST(

@@ -89,6 +89,7 @@ def gh_search(q, per_page=20):
                 "updated": item.get("updated_at", "")[:10],
                 "pushed": item.get("pushed_at", "")[:10],
                 "score": round(item.get("score", 0), 2),
+                "source": "github_search_rest",
             }
         )
     return out

@@ -399,6 +399,70 @@ def test_query_hot_now_parses_jsonb_fields_as_dicts():
         conn.close()
 
 
+def test_query_rows_carry_source_and_desc():
+    """PG rows must expose `source` (frontend sourceOf() cannot tell MCP/arXiv/HN from
+    GitHub without it) and `desc` (the PG column is `description`; the frontend Repo
+    type reads `desc`, so without the alias every untranslated card rendered '—')."""
+    conn = _q()
+    try:
+        db.upsert_repos(
+            conn,
+            [
+                {
+                    "name": "owner/provenance-check",
+                    "full_name": "owner/provenance-check",
+                    "url": "https://github.com/owner/provenance-check",
+                    "description": "english description",
+                    "desc_zh": None,
+                    "stars": 42,
+                    "forks": 1,
+                    "lang": "Python",
+                    "topics": ["ai-agent"],
+                    "best_category": "agent",
+                    "pushed": "2026-12-01",
+                    "updated": "2026-12-01",
+                    "is_ai_relevant": True,
+                    "source": "mcp_registry",
+                }
+            ],
+        )
+        conn.commit()
+        rows = db.query_hot_now(conn, limit=200)
+        r = next(x for x in rows if x["name"] == "owner/provenance-check")
+        assert r["source"] == "mcp_registry"
+        assert r["desc"] == "english description"
+        assert r["description"] == "english description"
+        assert r.get("desc_zh") is None
+        # a later upsert without source must not clear the stored provenance
+        db.upsert_repos(
+            conn,
+            [
+                {
+                    "name": "owner/provenance-check",
+                    "full_name": "owner/provenance-check",
+                    "url": "https://github.com/owner/provenance-check",
+                    "description": "updated",
+                    "desc_zh": None,
+                    "stars": 50,
+                    "forks": 1,
+                    "lang": "Python",
+                    "topics": ["ai-agent"],
+                    "best_category": "agent",
+                    "pushed": "2026-12-02",
+                    "updated": "2026-12-02",
+                    "is_ai_relevant": True,
+                }
+            ],
+        )
+        conn.commit()
+        rows = db.query_hot_now(conn, limit=200)
+        r = next(x for x in rows if x["name"] == "owner/provenance-check")
+        assert r["source"] == "mcp_registry"
+        assert r["desc"] == "updated"
+    finally:
+        conn.close()
+
+
 def test_crawl_log_records_queries_failed():
     conn = _q()
     try:

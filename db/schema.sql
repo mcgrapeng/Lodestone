@@ -112,6 +112,13 @@ WHERE snapshot_at <> date_trunc('day', snapshot_at);
 -- substrings (verified on PG16).
 ALTER TABLE repos ADD COLUMN IF NOT EXISTS search_tsv tsvector;
 
+-- 2026-12: per-repo provenance ("gh_graphql" | "github_trending" | "huggingface_models_trending"
+-- | "mcp_registry" | "arxiv" | "awesome_lists" | "hackernews_ai"). The frontend's sourceOf()
+-- could only guess from the URL before this column existed, so MCP / Awesome / HN rows were
+-- misclassified as GitHub in PG mode. NULL on pre-existing rows → sourceOf() URL fallback.
+ALTER TABLE repos ADD COLUMN IF NOT EXISTS source TEXT;
+CREATE INDEX IF NOT EXISTS idx_repos_source ON repos(source);
+
 CREATE OR REPLACE FUNCTION lodestone_search_tsv(
   p_name text, p_description text, p_desc_zh text, p_topics text[]
 ) RETURNS tsvector LANGUAGE sql IMMUTABLE AS $$

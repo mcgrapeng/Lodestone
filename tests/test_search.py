@@ -108,6 +108,7 @@ def test_pg_search_matches_english_and_chinese():
                     "lang": "Python", "topics": ["ai-agent", "mcp"],
                     "best_category": "agent", "pushed": "2026-12-01",
                     "updated": "2026-12-01", "is_ai_relevant": True,
+                    "source": "gh_graphql",
                 },
                 {
                     "name": "owner/vec-db", "full_name": "owner/vec-db",
@@ -125,6 +126,9 @@ def test_pg_search_matches_english_and_chinese():
             # topic array is searchable (ILIKE arm; simple config does not split it)
             assert [r["name"] for r in db.query_search(conn, "mcp")["repos"]] == ["owner/agent-kit"]
             assert db.query_search(conn, "zzz-nope")["total"] == 0
+            hit = db.query_search(conn, "agent")["repos"][0]
+            assert hit["source"] == "gh_graphql"
+            assert hit["desc"] == "A framework for autonomous agents"
         finally:
             conn.close()
     finally:

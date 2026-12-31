@@ -109,6 +109,7 @@ def _compact_repo(d: dict) -> dict:
         "name": d.get("name"),
         "url": d.get("url"),
         "description": d.get("description"),
+        "desc": d.get("desc") or d.get("description"),
         "desc_zh": d.get("desc_zh"),
         "stars": d.get("stars"),
         "forks": d.get("forks"),
@@ -120,9 +121,17 @@ def _compact_repo(d: dict) -> dict:
         "stars_today": d.get("stars_today"),
         "is_skill": bool(d.get("is_skill")),
         "best_category": d.get("best_category"),
+        "source": d.get("source"),
         "summary_sections": d.get("summary_sections"),
         "analysis_5d": d.get("analysis_5d"),
         "local_installed": bool(d.get("local_installed")),
+        "local_installed_claude": bool(d.get("local_installed_claude")),
+        "local_installed_codex": bool(d.get("local_installed_codex")),
+        "local_installed_opencode": bool(d.get("local_installed_opencode")),
+        "local_installed_easycode": bool(d.get("local_installed_easycode")),
+        "velocity_percentile": d.get("velocity_percentile"),
+        "is_early_signal": bool(d.get("is_early_signal")),
+        "noise_reason": d.get("noise_reason"),
     }
 
 
@@ -140,8 +149,20 @@ def _search_payload(q: str, limit: int = 30, offset: int = 0) -> dict:
             conn = db.connect()
             try:
                 data = db.query_search(conn, q, limit=limit, offset=offset)
+                rows = data["repos"]
+                # ponytail: 2026-12 — search hits are full Repo cards: annotate the
+                # same per-CLI install flags + ranking fields /api/data adds, else
+                # the installed badge and "星速" sort silently do nothing on search.
+                local_sk = detect_local_skills()
+                _annotate_local_installed(
+                    rows,
+                    _installed_segments(local_sk),
+                    _build_plugin_segs(local_sk),
+                    _per_cli_installed_map(local_sk),
+                )
+                ranking.annotate_ranking(rows)
                 data["source"] = "pg"
-                data["repos"] = [_compact_repo(r) for r in data["repos"]]
+                data["repos"] = [_compact_repo(r) for r in rows]
                 return data
             finally:
                 conn.close()
@@ -174,6 +195,14 @@ def _search_payload(q: str, limit: int = 30, offset: int = 0) -> dict:
         hits.sort(key=lambda r: r.get("stars") or 0, reverse=True)
         total = len(hits)
         page = hits[offset : offset + limit]
+        local_sk = detect_local_skills()
+        _annotate_local_installed(
+            page,
+            _installed_segments(local_sk),
+            _build_plugin_segs(local_sk),
+            _per_cli_installed_map(local_sk),
+        )
+        ranking.annotate_ranking(page)
         return {
             "repos": [_compact_repo(r) for r in page],
             "total": total,
@@ -741,7 +770,7 @@ def serve(port=8765):
                             cur.execute(
                                 "SELECT name, url, description, desc_zh, stars, forks, lang, "
                                 "topics, pushed_at, updated_at, trending, first_seen_at, "
-                                "stars_today, is_skill, summary_sections_json AS summary_sections, "
+                                "stars_today, is_skill, source, summary_sections_json AS summary_sections, "
                                 "analysis_5d_json AS analysis_5d "
                                 "FROM repos WHERE is_ai_relevant AND stars_today IS NOT NULL "
                                 "ORDER BY stars_today DESC"
