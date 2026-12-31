@@ -6,9 +6,10 @@ Output:
 - docs/preview/index.html (local preview; same content, same path-rewriting)
 
 Path rewriting:
-- Image src="docs/..." → src="../..." (because preview HTML is at docs/preview/
-  and the assets are at docs/; for docs/index.html the src stays as docs/...
-  since assets and HTML are both under docs/)
+- docs/preview/index.html: src="docs/..." → src="../..." (preview sits one
+  level below the assets)
+- docs/index.html (GitHub Pages root = docs/): src="docs/..." → src="..."
+  (the prefix would otherwise 404 on Pages)
 
 Usage:
   python3 scripts/render_preview.py
@@ -26,15 +27,38 @@ GHPAGES_DIR = DOCS / "docs"   # GitHub Pages serves docs/ root
 PREVIEW_DIR.mkdir(exist_ok=True, parents=True)
 
 
-# mistune with GitHub-flavored features
+# mistune with GitHub-flavored features. escape=False keeps the raw HTML that
+# the READMEs use on purpose (<p align="center">, <picture>, <img>, badges).
 md = mistune.create_markdown(
     renderer="html",
+    escape=False,
     plugins=["table", "url", "strikethrough"],
 )
 
 
+def _normalise_local_links(md_html: str) -> str:
+    """Decode percent-encoded local href/src and strip leading ../ so the link
+    rewriters below see plain repo-relative paths. mistune percent-encodes
+    non-ASCII (Chinese doc names), so `[使用手册](使用手册.md)` would otherwise
+    never match any rule."""
+    from urllib.parse import unquote
+
+    def _one(m):
+        attr, raw = m.group(1), m.group(2)
+        if re.match(r"[a-zA-Z][a-zA-Z0-9+.-]*:", raw) or raw.startswith("#") or raw.startswith("data:"):
+            return m.group(0)
+        val = unquote(raw)
+        val = re.sub(r"^(?:\.\./)+", "", val)
+        return f'{attr}="{val}"'
+
+    return re.sub(r'(src|href)="((?:[^"]|)*?)"', _one, md_html)
+
+
 def fixup(md_html: str, doc_id: str) -> str:
     """Add anchors to headings + rewrite cross-doc local links."""
+    # Local paths: decode + strip ../ so docs/zh/*.md's ../../docs/X and bare
+    # 使用手册.md become repo-relative and match the rules below.
+    md_html = _normalise_local_links(md_html)
     # Anchor the top H1
     md_html = re.sub(
         r"<h1>(.*?)</h1>",
@@ -43,20 +67,46 @@ def fixup(md_html: str, doc_id: str) -> str:
         count=1,
     )
 
-    # Anchor ALL headings
+    # Anchor ALL headings. Each rendered doc is embedded in one page, so the id
+    # carries the doc namespace (readme-*, install-*, manual-*) to keep ids
+    # unique across sections and to make cross-doc anchors unambiguous.
+    doc_ns = doc_id.split("-")[0]
     def _anch(m):
         level, txt = m.group(1), m.group(2)
         anchor_txt = re.sub(r"<[^>]+>", "", txt).lower()
         anchor = re.sub(r"[^a-z0-9\u4e00-\u9fff]+", "-", anchor_txt).strip("-")
-        return f'<h{level} id="{anchor}">{txt}</h{level}>'
+        return f'<h{level} id="{doc_ns}-{anchor}">{txt}</h{level}>'
     md_html = re.sub(r"<h([1-6])>(.*?)</h\1>", _anch, md_html)
 
+    # In-page fragment links (#install, #what-it-does) must follow the namespaced
+    # heading ids above. Done before the cross-doc rewrites, while every
+    # fragment-only href is still strictly intra-doc.
+    md_html = re.sub(r'href="#', f'href="#{doc_ns}-', md_html)
+
     # Rewrite cross-doc .md links to anchors within the same preview
-    md_html = re.sub(r'href="README\.md#', f'href="#readme/', md_html)
-    md_html = re.sub(r'href="README\.zh-CN\.md#', f'href="#readme/', md_html)
-    md_html = re.sub(r'href="(?:docs/zh/)?安装说明\.md#', f'href="#install/', md_html)
-    md_html = re.sub(r'href="(?:docs/zh/)?使用手册\.md#', f'href="#manual/', md_html)
-    md_html = re.sub(r'href="SKILL\.md"', f'href="#skill"', md_html)
+    md_html = re.sub(r'href="README\.md#', 'href="#readme-', md_html)
+    md_html = re.sub(r'href="README\.zh-CN\.md#', 'href="#readme-', md_html)
+    md_html = re.sub(r'href="(?:docs/zh/)?安装说明\.md#', 'href="#install-', md_html)
+    md_html = re.sub(r'href="(?:docs/zh/)?使用手册\.md#', 'href="#manual-', md_html)
+    # Bare cross-doc links (no anchor) point to raw .md files that Pages would
+    # serve as plain text — send them to the matching preview section instead.
+    md_html = re.sub(r'href="README\.zh-CN\.md"', 'href="#readme-top"', md_html)
+    md_html = re.sub(r'href="README\.md"', 'href="#readme-top"', md_html)
+    md_html = re.sub(r'href="(?:docs/zh/)?安装说明\.md"', 'href="#install-top"', md_html)
+    md_html = re.sub(r'href="(?:docs/zh/)?使用手册\.md"', 'href="#manual-top"', md_html)
+    md_html = re.sub(r'href="docs/zh/"', 'href="#manual-top"', md_html)
+    # SKILL.md and LICENSE are not embedded in the single-page docs site and
+    # do not exist under docs/, so point them at the repository on GitHub.
+    md_html = re.sub(
+        r'href="SKILL\.md"',
+        'href="https://github.com/mcgrapeng/Lodestone/blob/master/SKILL.md"',
+        md_html,
+    )
+    md_html = re.sub(
+        r'href="(?:\.\./)*LICENSE"',
+        'href="https://github.com/mcgrapeng/Lodestone/blob/master/LICENSE"',
+        md_html,
+    )
     return md_html
 
 
@@ -64,22 +114,32 @@ def rewrite_for_preview(html: str) -> str:
     """Image / link path rewrite for the docs/preview/index.html file.
 
     preview is at docs/preview/, assets are at docs/ — so 'docs/...' paths
-    need to become '../...'. GitHub Pages (docs/index.html) does NOT
-    apply this rewrite because everything stays under docs/.
+    need to become '../...'. The Pages file uses rewrite_for_ghpages() instead.
     """
-    # images: src="docs/X" → src="../X"
+    # images: src/srcset="docs/X" → "../X" (preview sits directly in docs/preview/)
     html = re.sub(
-        r'(<img[^>]+src=")(docs/(?!preview/))([^"]+)"',
-        r'\g<1>../\g<2>\g<3>"',
+        r'((?:src|srcset)=")docs/(?!preview/)([^"]+)"',
+        r'\g<1>../\g<2>"',
         html,
     )
-    # src="docs/preview/X" → src="X" (preview is already inside docs/)
+    # src/srcset="docs/preview/X" → "../preview/X"
     html = re.sub(
-        r'(<img[^>]+src="docs/preview/)([^"]+)"',
-        r'\g<1>\g<2>"',
+        r'((?:src|srcset)=")docs/preview/([^"]+)"',
+        r'\g<1>../preview/\g<2>"',
         html,
     )
     return html
+
+
+def rewrite_for_ghpages(html: str) -> str:
+    """GitHub Pages serves docs/ as the site root, so repo-relative src="docs/X"
+    must lose the prefix to resolve as /X. Without this every screenshot and
+    badge on the Pages site 404s."""
+    return re.sub(
+        r'((?:src|srcset)=")docs/(?!preview/)([^"]+)"',
+        r'\g<1>\g<2>"',
+        html,
+    )
 
 
 LOGO_PATH = "../logo.svg"  # from docs/preview/ → docs/logo.svg
@@ -127,7 +187,7 @@ NAV = """
   <a href="#readme-top" class="nav-item">📖 README</a>
   <a href="#install-top" class="nav-item">📦 安装说明</a>
   <a href="#manual-top" class="nav-item">🛠 使用手册</a>
-  <a href="https://github.com/lodestone/lodestone" class="nav-item nav-external" target="_blank" rel="noopener">⭐ GitHub →</a>
+  <a href="https://github.com/mcgrapeng/Lodestone" class="nav-item nav-external" target="_blank" rel="noopener">⭐ GitHub →</a>
 </nav>
 """
 
@@ -372,9 +432,11 @@ def build_html() -> str:
 def main():
     html_text = build_html()
 
-    # Output 1: docs/index.html (for GitHub Pages — everything stays under docs/)
+    # Output 1: docs/index.html (for GitHub Pages — HTML and assets both live
+    # under docs/, so repo-relative src="docs/X" becomes "X")
     ghpages_out = GHPAGES_DIR / "index.html"
-    ghpages_out.write_text(html_text, encoding="utf-8")
+    ghpages_text = rewrite_for_ghpages(html_text)
+    ghpages_out.write_text(ghpages_text, encoding="utf-8")
     print(f"wrote {ghpages_out}")
 
     # Output 2: docs/preview/index.html (for local preview server on docs/ root)
