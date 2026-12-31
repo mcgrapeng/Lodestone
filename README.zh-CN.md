@@ -120,6 +120,8 @@ Lodestone 每天替你过滤一次，把结果留在仪表盘上：
 | Postgres + JSON | 快照与 24h 星增进 Postgres；`data/latest.json` 是零配置回退 |
 | 5 桶分析 | 可选，走 Settings 里配的 Anthropic / OpenAI 兼容 / Ollama；有缓存、增量跑 |
 | Skill 安装 | 抓取时探测 `SKILL.md`；git clone + symlink 安装；能识别各 CLI 目标已装状态 |
+| Feed 订阅 | `GET /feed.xml`（Atom）与 `/feed.json`（JSON Feed 1.1），同一份快照，可直接接 RSS 阅读器 / 飞书 RSS 机器人 / ntfy |
+| 主动推送 | `radar.py notify` 或 `radar.py crawl --notify`；支持 Apprise URL（Telegram / Discord / ntfy / 邮件），无依赖时回落到普通 webhook |
 
 ## 横向对比
 

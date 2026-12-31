@@ -120,6 +120,8 @@ Lodestone does the filtering once, per day, and leaves it on a dashboard:
 | Postgres + JSON | Snapshots and 24h star deltas in Postgres; `data/latest.json` as a zero-config fallback |
 | 5-bucket analysis | Optional, via Anthropic / OpenAI-compatible / Ollama configured in Settings; cached and incremental |
 | Skill install | Probes for `SKILL.md` at crawl time; installs by git clone and symlink; detects what is installed across CLI targets |
+| Feeds | `GET /feed.xml` (Atom) and `/feed.json` (JSON Feed 1.1) from the same snapshot — plug into any RSS reader, Feishu RSS bot or ntfy |
+| Digest push | `radar.py notify` or `radar.py crawl --notify`; Apprise URLs (Telegram / Discord / ntfy / email) with a plain webhook fallback |
 
 ## How it compares
 

@@ -239,6 +239,10 @@ def fetch_mcp_registry(max_items: int = 60) -> list:
             meta = _meta_of(server, entry)
             if meta.get("status") != "active":
                 continue
+            # ponytail: 2026-12 — the registry marks older versions with
+            # isLatest=false; skip them explicitly (was relying on updatedAt).
+            if meta.get("isLatest") is False:
+                continue
             # keep only the latest version per server name — store BOTH the
             # server and the outer entry so _server_to_repo can read meta again
             # during the conversion pass.
@@ -258,6 +262,14 @@ def fetch_mcp_registry(max_items: int = 60) -> list:
         pages += 1
         if not cursor:
             break
+    # ponytail: 2026-12 — hitting MAX_PAGES with a cursor left is a silent cut;
+    # say so instead of pretending we saw the whole registry.
+    if cursor and pages >= MAX_PAGES:
+        print(
+            f"  [warn] MCP registry: page cap {MAX_PAGES} reached with more pages "
+            f"available — results truncated (raise MAX_PAGES in sources/mcp_registry.py)",
+            file=sys.stderr,
+        )
 
     out: list[dict] = []
     for server, entry in latest_per_name.values():

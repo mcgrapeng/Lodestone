@@ -62,6 +62,11 @@ def _entry_to_repo(entry: ElementTree.Element) -> Optional[dict]:
     if not title or not abs_url:
         return None
     arxiv_id = abs_url.rstrip("/").rsplit("/abs/", 1)[-1]
+    # ponytail: 2026-12 — arXiv versions (2401.12345v2) are the SAME paper.
+    # Normalize to the bare id so re-submissions update one row instead of
+    # inserting a duplicate (pattern from lukasschwab/arxiv.py, MIT).
+    import re as _re
+    arxiv_id = _re.sub(r"v\d+$", "", arxiv_id)
 
     summary = (entry.findtext(f"{ATOM}summary") or "").strip()
     summary = " ".join(summary.split())[:500]  # 压平换行、截断
