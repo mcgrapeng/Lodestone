@@ -25,11 +25,6 @@ min_html_length = 500
 #   cloudscraper       本地 HTTP + 挑战破解 — bot-check 中间页，无需浏览器
 #   playwright_stealth 本地真浏览器        — JS 渲染 / 严格指纹检测
 #   jina               云端渲染（换出口 IP）— 本地 IP 被封时逃生，免费层
-# 其余 10 个（firecrawl/crawl4ai/playwright/nodriver/crawlee/scrapy/
-# agent_reach/trafilatura/beautifulsoup/drissionpage）能力与上述重叠已停用，
-# 适配器保留在 scrapers/ — 想启用就加回此列表：
-#   "firecrawl", "crawl4ai", "playwright", "nodriver", "crawlee",
-#   "scrapy", "agent_reach", "trafilatura", "beautifulsoup", "drissionpage",
 priority = [
     "httpx",              # 1 · 本地纯 HTTP — 最快路径
     "cloudscraper",       # 2 · 本地 HTTP + bot-check 挑战破解
@@ -41,39 +36,19 @@ priority = [
 # 每个 engine 的超时（秒）。None = 用代码里的默认。
 # ─────────────────────────────────────────
 [timeouts]
-firecrawl         = 120
-crawl4ai          = 120
-playwright        = 60
 playwright_stealth = 60
-nodriver          = 90
 jina              = 45
-crawlee           = 90
-scrapy            = 90
 cloudscraper      = 90
 httpx             = 60
-trafilatura       = 60
-beautifulsoup     = 30
-drissionpage      = 60
-agent_reach       = 60
 
 # ─────────────────────────────────────────
 # User-Agent（每个 engine）。空字符串 = 用代码默认值。
 # ─────────────────────────────────────────
 [user_agents]
-firecrawl         = "Mozilla/5.0 (lodestone/firecrawl)"
-crawl4ai          = "Mozilla/5.0 (lodestone/crawl4ai)"
-playwright        = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36"
 playwright_stealth = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
-nodriver          = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
 jina              = "Mozilla/5.0 (lodestone/jina)"
-crawlee           = "Mozilla/5.0 (lodestone/crawlee)"
-scrapy            = "Mozilla/5.0 (lodestone/scrapy)"
 cloudscraper      = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36"
 httpx             = "Mozilla/5.0 (lodestone/httpx)"
-trafilatura       = "Mozilla/5.0 (lodestone/trafilatura)"
-beautifulsoup     = "Mozilla/5.0 (lodestone/bs4)"
-drissionpage      = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36"
-agent_reach       = "Mozilla/5.0 (lodestone/agent-reach)"
 
 # ─────────────────────────────────────────
 # Playwright 浏览器参数（JSON 数组）
@@ -90,23 +65,6 @@ headless = true
 browser = "chrome"
 platform = "linux"
 desktop = true
-
-# ─────────────────────────────────────────
-# Agent-Reach
-# ─────────────────────────────────────────
-[agent_reach]
-# True = 优先用 Python 库；False = 直接调 Jina Reader API
-prefer_python_lib = true
-# Jina Reader 的 X-Return-Format header 值（markdown | html | text）
-jina_format = "markdown"
-
-# ─────────────────────────────────────────
-# crawl4ai
-# ─────────────────────────────────────────
-[crawl4ai]
-# 是否启用 LLM 提取（需要 ANTHROPIC_API_KEY / OPENAI_API_KEY）
-# 当前 lodestone 不用 LLM 提取，永远 False
-llm_extraction = false
 
 # ─────────────────────────────────────────
 # Skill 安装平台（2026-09）

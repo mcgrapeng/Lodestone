@@ -14,8 +14,7 @@ playwright_stealth → jina，本地轻 → 本地重 → 云端），编排从"
 注意：这里列出的引擎只是"愿望顺序"，最终是否运行由 config.toml
 `[orchestrator].priority` 白名单决定 —— 不在 priority 里的引擎会被
 编排器直接跳过。曾覆盖 reddit/x.com/知乎/B站/小红书的规则已删除：
-pipeline 从不抓取这些域名，且它们依赖的引擎（nodriver/drissionpage/
-agent_reach）已停用。
+pipeline 从不抓取这些域名，且它们依赖的引擎已删除。
 
 Pattern is matched against `urllib.parse.urlparse(url).netloc` (lower-case host).
 """

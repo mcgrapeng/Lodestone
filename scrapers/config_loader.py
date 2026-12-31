@@ -51,26 +51,14 @@ _DEFAULTS: dict = {
         ],
     },
     "timeouts": {
-        "firecrawl": 120,
-        "crawl4ai": 120,
-        "playwright": 60,
         "playwright_stealth": 60,
-        "nodriver": 90,
         "jina": 45,
-        "crawlee": 90,
-        "scrapy": 90,
         "cloudscraper": 90,
         "httpx": 60,
-        "trafilatura": 60,
-        "beautifulsoup": 30,
-        "drissionpage": 60,
-        "agent_reach": 60,
     },
     "user_agents": {},
     "playwright": {"browser_args": ["--no-sandbox"], "headless": True},
     "cloudscraper": {"browser": "chrome", "platform": "linux", "desktop": True},
-    "agent_reach": {"prefer_python_lib": True, "jina_format": "markdown"},
-    "crawl4ai": {"llm_extraction": False},
 }
 
 

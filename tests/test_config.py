@@ -7,28 +7,24 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 
 
 def test_load_config_returns_all_sections():
-    """timeouts/user_agents 仍为全部 14 个适配器保留配置（停用的可随时重启）。"""
+    """timeouts/user_agents cover the 4 active adapters."""
     from scrapers.config_loader import load_config
 
     cfg = load_config()
     assert "orchestrator" in cfg
     assert "timeouts" in cfg
     assert "user_agents" in cfg
-    # 超时/UA 配置覆盖所有适配器（含 2026-09 停用的 10 个 — 重新启用无需补配置）
     engines = set(cfg["timeouts"].keys())
     assert engines == {
         "httpx", "cloudscraper", "playwright_stealth", "jina",
-        "firecrawl", "crawl4ai", "playwright", "nodriver",
-        "crawlee", "scrapy", "agent_reach", "trafilatura",
-        "beautifulsoup", "drissionpage",
-    }, f"missing engines: {engines}"
+    }, f"unexpected engines: {engines}"
 
 
 def test_get_timeout_returns_int():
     from scrapers.config_loader import get_timeout
 
-    assert isinstance(get_timeout("firecrawl"), int)
-    assert get_timeout("firecrawl") >= 30  # sanity
+    assert isinstance(get_timeout("jina"), int)
+    assert get_timeout("jina") >= 30  # sanity
 
 
 def test_get_timeout_falls_back_to_default_for_unknown_engine():
@@ -56,7 +52,7 @@ def test_selection_strategy_defaults_to_tiered():
 def test_get_user_agent_returns_string():
     from scrapers.config_loader import get_user_agent
 
-    ua = get_user_agent("playwright", default="fallback-ua")
+    ua = get_user_agent("playwright_stealth", default="fallback-ua")
     assert isinstance(ua, str)
     assert len(ua) > 0
 

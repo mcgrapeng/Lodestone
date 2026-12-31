@@ -9,9 +9,7 @@
     3. playwright_stealth 本地真浏览器       — JS 渲染 / 严格指纹检测
     4. jina              云端渲染（换出口 IP）— 本地 IP 被封时逃生
 
-其余 10 个适配器（firecrawl/crawl4ai/playwright/nodriver/crawlee/scrapy/
-agent_reach/trafilatura/beautifulsoup/drissionpage）能力与上述 4 个重叠，
-已从 config.toml priority 停用但代码保留 — priority 列表是唯一白名单。
+只有这 4 个适配器存在；priority 列表是唯一白名单，不在其中的引擎永不运行。
 
 三种编排模式（config.toml [orchestrator].selection_strategy，可被调用方
 的 strategy= 参数覆盖）：
@@ -144,8 +142,8 @@ async def _scrape_one(name: str, fn, is_async: bool, url: str, timeout: int) -> 
     prevents Mock/test-fixture auto-attribute magic from leaking 'MagicMock' into
     the `engine` field.
 
-    `markdown` is preserved when the adapter returns it (jina / trafilatura /
-    agent_reach). The orchestrator surfaces it via `content_hint(url) == "markdown"`.
+    `markdown` is preserved when the adapter returns it (jina). The orchestrator
+    surfaces it via `content_hint(url) == "markdown"`.
     """
     try:
         if is_async:
@@ -220,7 +218,7 @@ async def fetch_html_parallel_async(url: str, timeout: int = 60) -> tuple:
         # when its length ≥ 50% of the longest HTML alternative.
         hint = content_hint(url)
         if hint == "markdown":
-            markdown_engines = {"jina", "trafilatura", "agent_reach"}
+            markdown_engines = {"jina"}
             md_winner = next(
                 (
                     r

@@ -11,25 +11,13 @@ pg8000>=1.30
 # config.toml [orchestrator].priority). Adapters not in that allowlist are loaded
 # only when explicitly added back.
 #
-# --- 3 named adapters (kept as portable drop-ins — add to priority to enable) ---
-# firecrawl                # REST API; set FIRECRAWL_API_KEY in .env (preferred over CLI)
-# crawl4ai>=0.5            # then run: crawl4ai-setup
-# playwright>=1.45         # then run: playwright install chromium
-#
 # --- Default 4-engine ladder (already wired, install any subset) ---
 # httpx>=0.27              # tier 1 — modern async HTTP/2 client, faster than urllib
 # cloudscraper>=1.2.70     # tier 2 — Cloudflare "Checking your browser..." bypass
 # playwright-stealth>=2.0  # tier 3 — Chromium + stealth patches
-#                           # tier 4 — jina (free cloud, ships with the firecrawl CLI pkg)
-#
-# --- Other optional adapters (in scrapers/, disabled by default) ---
-# nodriver>=0.13           # Chrome DevTools Protocol; lowest-fingerprint stealth
-# crawlee>=0.6             # full crawler framework
-# scrapy>=2.11             # classic async crawler
-# beautifulsoup4>=4.12     # robust HTML parsing when regex fails
-# trafilatura>=1.6         # best-in-class main-content extraction (README, docs)
-# DrissionPage>=4.0        # Chromium + requests dual-mode; auto-escalates to Chromium
-#
+#                          # tier 4 — jina (free cloud, ships with the firecrawl CLI pkg)
+# All other adapters were removed; see config.toml [orchestrator].priority.
+
 # --- Social-media-aware web fetcher (B站/小红书/Twitter/Reddit/YouTube/...) ---
 # agent-reach              # 19 个 channel 的智能 URL 路由; 备用走 Jina Reader 免费 API
 # pip install agent-reach && agent-reach install --env=auto

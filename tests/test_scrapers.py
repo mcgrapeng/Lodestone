@@ -24,23 +24,13 @@ ALL_ENGINES = (
     "httpx",
     "cloudscraper",
     "playwright_stealth",
-    "jina",  # 启用（priority 白名单）
-    "firecrawl",
-    "crawl4ai",
-    "playwright",
-    "nodriver",
-    "crawlee",  # 停用但适配器保留
-    "scrapy",
-    "agent_reach",
-    "trafilatura",
-    "beautifulsoup",
-    "drissionpage",
+    "jina",  # enabled (priority allowlist)
 )
 ACTIVE = {"httpx", "cloudscraper", "playwright_stealth", "jina"}
 
 
 def _mock_engines(scrape_fns: dict, extra_available=()):
-    """Build the full 14-module mock set.
+    """Build the 4-module mock set.
 
     scrape_fns: {engine_name: scrape_fn} — these engines are available.
     extra_available: engine names available but WITHOUT a scrape fn listed
@@ -242,21 +232,19 @@ def test_tiered_exception_isolated():
 
 
 def test_tiered_allowlist_blocks_disabled_engines():
-    """firecrawl 模拟为可用且能拿到干净页面，但不在 config priority 白名单 → 永不运行。"""
+    """An engine absent from config.toml priority must never run, even if importable."""
     calls = []
 
-    def fc(url, timeout=90):
-        calls.append("firecrawl")
+    def fake_engine(url, timeout=90):
+        calls.append("fake")
         return {"success": True, "html": CLEAN_HTML, "error": None}
 
-    with _mock_engines({"httpx": _fn(CLEAN_HTML)}, extra_available=("firecrawl",)):
-        # firecrawl available via extra mock, its scrape fn would win if it ran —
-        # patch it in explicitly so we can observe calls
+    with _mock_engines({"httpx": _fn(CLEAN_HTML)}):
         with patch.dict(
             "sys.modules",
             {
-                "scrapers.firecrawl_scraper": MagicMock(
-                    is_available=lambda: True, scrape=fc
+                "scrapers.fake_scraper": MagicMock(
+                    is_available=lambda: True, scrape=fake_engine
                 )
             },
         ):
@@ -451,23 +439,8 @@ def _parallel_fake(
             scrape=sync_fn(pw_html, pw_raise),
             _async_scrape=async_fn(pw_html, pw_raise, pw_delay),
         ),
-        # 其余 11 个引擎（含停用的 10 个 + jina）标记不可用，防止真实适配器混入
+        # jina 标记不可用，防止真实适配器混入
         "jina_scraper": MagicMock(is_available=lambda: False),
-        **{
-            f"{name}_scraper": MagicMock(is_available=lambda: False)
-            for name in (
-                "firecrawl",
-                "crawl4ai",
-                "playwright",
-                "nodriver",
-                "crawlee",
-                "scrapy",
-                "agent_reach",
-                "trafilatura",
-                "beautifulsoup",
-                "drissionpage",
-            )
-        },
     }
     return patch.dict("sys.modules", {f"scrapers.{k}": v for k, v in mods.items()})
 
