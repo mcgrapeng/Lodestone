@@ -153,8 +153,8 @@ httpx → cloudscraper → playwright_stealth → jina（本地轻 → 本地重
 ## 部署到任意服务器
 
 - 默认绑 `127.0.0.1`（安全：API 能 `git clone` 你的 skill 目录，不暴露到内网）
-- 服务器部署：`.env` 里设 `RADAR_HOST=0.0.0.0`，前面套 nginx 做 TLS
-- skill 缓存重定向：`AI_RADAR_HOME=/var/lib/lodestone`（多用户服务器）
+- 服务器部署：`.env` 里设 `RADAR_HOST=0.0.0.0` + `RADAR_TOKEN`（非 loopback 且没 token 时 serve 拒绝启动），前面套 nginx 做 TLS
+- skill 缓存重定向：`LODESTONE_HOME=/var/lib/lodestone`（多用户服务器；旧名 `AI_RADAR_HOME` 仍兼容）
 - PG 部署：`PGHOST=10.0.0.5` 等标准 PG* 环境变量
 - `gh` CLI 必须已认证（服务器部署前 `gh auth login`）
 
