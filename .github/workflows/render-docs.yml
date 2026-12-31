@@ -5,8 +5,8 @@ on:
     branches: [master, main, refactor/**]
     paths:
       - 'README.md'
-      - '安装说明.md'
-      - '使用手册.md'
+      - 'README.zh-CN.md'
+      - 'docs/zh/*.md'
       - 'docs/logo.svg'
       - 'docs/screenshots/**'
       - 'scripts/render_preview.py'

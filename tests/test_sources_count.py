@@ -20,6 +20,15 @@ PROV = DATA / "data-provenance.json"
 BASE = "http://127.0.0.1:8765"
 
 
+def _ensure_server_or_skip() -> None:
+    """Skip the whole module when no local serve is listening (CI runs the unit suite)."""
+    import socket
+    with socket.socket() as s:
+        s.settimeout(0.5)
+        if s.connect_ex(("127.0.0.1", 8765)) != 0:
+            raise unittest.SkipTest("no local serve on :8765 (integration test)")
+
+
 def _fetch_api_data(timeout: int = 15) -> dict:
     """GET /api/data — 该 endpoint 返回 ~1.4MB JSON,给 15s 余量。
 
@@ -39,6 +48,9 @@ def _fetch_api_data(timeout: int = 15) -> dict:
 
 class SourcesCountTest(unittest.TestCase):
     """2026-09 FU-marquee: /api/data.sources shape + provenance 一致性。"""
+
+    def setUp(self):
+        _ensure_server_or_skip()
 
     def test_api_data_has_sources(self):
         """/api/data 必须含 sources 数组,6 条命名 source 全在。"""

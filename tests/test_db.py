@@ -10,8 +10,8 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 import db  # noqa: E402
 
 if not db._DB_OK:
-    print("[test_db] pg8000 unavailable — skipping (JSON-only mode)")
-    sys.exit(0)
+    import pytest
+    pytest.skip("pg8000 unavailable — skipping (JSON-only mode)", allow_module_level=True)
 
 import db.connection as _conn  # noqa: E402
 
@@ -39,6 +39,11 @@ def _q(**kw):
 
 
 def setup_module(_):
+    try:
+        db.connect(database="postgres").close()
+    except Exception as e:
+        import pytest
+        pytest.skip(f"Postgres not reachable — skipping ({e})", allow_module_level=True)
     _cleanup()
     db.ensure_database(database=TEST_DB)
     db.ensure_schema(database=TEST_DB)
