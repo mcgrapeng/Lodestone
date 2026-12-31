@@ -214,6 +214,85 @@ def _search_payload(q: str, limit: int = 30, offset: int = 0) -> dict:
     return {"repos": [], "total": 0, "q": q, "limit": limit, "offset": offset, "source": "none"}
 
 
+def _gain_snapshot_payload(page: int, size: int) -> dict | None:
+    """Compute the /api/gain payload from data/latest.json (JSON-only mode).
+
+    Returns None when there is no snapshot file. Every row keeps its original
+    `source` provenance (mcp_registry / arxiv / huggingface_*), falling back to
+    "json_snapshot" only when the row has none, and carries the same per-CLI
+    install flags as /api/data so the RepoCard dots work.
+    """
+    latest = DATA / "latest.json"
+    if not latest.exists():
+        return None
+    snap = json.loads(latest.read_text())
+    today_map = dict(snap.get("stars_today") or {})
+    all_repos = list(snap.get("hot_now") or []) + [
+        r for c in (snap.get("categories") or []) for r in c.get("repos") or []
+    ]
+    by_name: dict = {}
+    for r in all_repos:
+        n = r.get("name")
+        if not n:
+            continue
+        if n not in by_name or r.get("stars", 0) > by_name[n].get("stars", 0):
+            by_name[n] = r
+    gainers = []
+    for n, st in today_map.items():
+        if st <= 0:
+            continue
+        rec = by_name.get(n) or {
+            "name": n, "stars": 0, "topics": [], "description": "", "desc_zh": "", "lang": "—",
+        }
+        gainers.append(
+            {
+                **rec,
+                "stars_today": st,
+                "delta_24h": st,
+                # keep the repo's real source so sourceOf() still classifies the card
+                "source": rec.get("source") or "json_snapshot",
+            }
+        )
+    if not gainers:
+        cutoff = (datetime.date.today() - datetime.timedelta(days=7)).isoformat()
+        for r in all_repos:
+            pushed = r.get("pushed", "")
+            if pushed and pushed[:10] >= cutoff:
+                rec = dict(r)
+                rec["recent_activity"] = r.get("stars", 0)
+                gainers.append(rec)
+        if not gainers:
+            return {
+                "gainers": [], "total": 0, "page": page, "size": size,
+                "pages": 1, "range": "24h",
+                "note": "stars_today 与 recent_active 都缺失. 跑 `radar.py crawl` 补回.",
+                "action": "crawl",
+            }
+    gainers.sort(
+        key=lambda r: -((r.get("delta_24h") or 0) + (r.get("recent_activity") or 0))
+    )
+    ranking.annotate_ranking(gainers)
+    total = len(gainers)
+    start = (page - 1) * size
+    page_gainers = gainers[start : start + size]
+    local_sk = detect_local_skills()
+    _annotate_local_installed(
+        page_gainers,
+        _installed_segments(local_sk),
+        _build_plugin_segs(local_sk),
+        _per_cli_installed_map(local_sk),
+    )
+    return {
+        "gainers": page_gainers,
+        "total": total,
+        "page": page,
+        "size": size,
+        "pages": max(1, (total + size - 1) // size),
+        "range": "24h",
+        "note": None,
+    }
+
+
 def _want_velocity_sort(path: str) -> bool:
     """True when `?sort=velocity` is requested on /api/data."""
     qs = urllib.parse.parse_qs(urllib.parse.urlparse(path).query)
@@ -839,6 +918,11 @@ def serve(port=8765):
                     per_cli = _per_cli_installed_map(local_sk)
                     _annotate_local_installed(hot, segs, plugin_segs, per_cli)
                     _annotate_local_installed(cats, segs, plugin_segs, per_cli)
+                    # ponytail: 2026-12 — trending rows were ranked but never annotated with
+                    # local_installed, so JSON-mode trending cards never showed the 已装 badge.
+                    _annotate_local_installed(
+                        snap.get("trending") or [], segs, plugin_segs, per_cli
+                    )
                     _stars_today_map = snap.get("stars_today") or {}
                     ranking.annotate_ranking(hot, _stars_today_map)
                     ranking.annotate_ranking(snap.get("trending") or [], _stars_today_map)
@@ -1119,6 +1203,7 @@ def serve(port=8765):
                             data.get("gainers"),
                             _installed_segments(local_sk),
                             _build_plugin_segs(local_sk),
+                            _per_cli_installed_map(local_sk),
                         )
                         ranking.annotate_ranking(data.get("gainers") or [])
                         data["range"] = "24h"
@@ -1140,99 +1225,9 @@ def serve(port=8765):
                 # Secondary source: any per-repo `stars_today` on hot_now / category entries.
                 # Tertiary fallback: recent_activity (pushed_at <7d proxy) so the tab is
                 # never empty when there's at least fresh data.
-                latest = DATA / "latest.json"
-                if latest.exists():
-                    snap = json.loads(latest.read_text())
-                    today_map = dict(snap.get("stars_today") or {})
-                    all_repos = list(snap.get("hot_now") or []) + [
-                        r
-                        for c in (snap.get("categories") or [])
-                        for r in c.get("repos") or []
-                    ]
-                    # ponytail: index all repos by name so we can backfill desc/topics/etc
-                    # for the trending repos that are only in today_map (not in any category).
-                    by_name: dict = {}
-                    for r in all_repos:
-                        n = r.get("name")
-                        if not n:
-                            continue
-                        if n not in by_name or r.get("stars", 0) > by_name[n].get(
-                            "stars", 0
-                        ):
-                            by_name[n] = r
-                    # ponytail: build gainers — every name with a positive stars_today wins.
-                    gainers = []
-                    for n, st in today_map.items():
-                        if st <= 0:
-                            continue
-                        rec = by_name.get(n) or {
-                            "name": n,
-                            "stars": 0,
-                            "topics": [],
-                            "description": "",
-                            "desc_zh": "",
-                            "lang": "—",
-                        }
-                        gainers.append(
-                            {
-                                **rec,
-                                "stars_today": st,
-                                "delta_24h": st,
-                                "source": "json_snapshot",
-                            }
-                        )
-                    # ponytail: rank by delta desc, filter to AI-relevant / has topics.
-                    # Fallback to recent_activity if today_map is empty.
-                    if not gainers:
-                        cutoff = (
-                            datetime.date.today() - datetime.timedelta(days=7)
-                        ).isoformat()
-                        for r in all_repos:
-                            pushed = r.get("pushed", "")
-                            if pushed and pushed[:10] >= cutoff:
-                                rec = dict(r)
-                                rec["recent_activity"] = r.get("stars", 0)
-                                gainers.append(rec)
-                        if not gainers:
-                            return self._json(
-                                {
-                                    "gainers": [],
-                                    "total": 0,
-                                    "page": page,
-                                    "size": size,
-                                    "pages": 1,
-                                    "range": "24h",
-                                    "note": "stars_today 与 recent_active 都缺失. 跑 `radar.py crawl` 补回.",
-                                    "action": "crawl",
-                                }
-                            )
-                    # ponytail: rank by delta desc, paginate, annotate local-installed
-                    gainers.sort(
-                        key=lambda r: -(
-                            (r.get("delta_24h") or 0) + (r.get("recent_activity") or 0)
-                        )
-                    )
-                    ranking.annotate_ranking(gainers)
-                    total = len(gainers)
-                    start = (page - 1) * size
-                    page_gainers = gainers[start : start + size]
-                    local_sk = detect_local_skills()
-                    _annotate_local_installed(
-                        page_gainers,
-                        _installed_segments(local_sk),
-                        _build_plugin_segs(local_sk),
-                    )
-                    return self._json(
-                        {
-                            "gainers": page_gainers,
-                            "total": total,
-                            "page": page,
-                            "size": size,
-                            "pages": max(1, (total + size - 1) // size),
-                            "range": "24h",
-                            "note": None,
-                        }
-                    )
+                gain_snap = _gain_snapshot_payload(page, size)
+                if gain_snap is not None:
+                    return self._json(gain_snap)
                 return self._json(
                     {"error": "no data — run ./radar.py crawl"}, status=503
                 )
