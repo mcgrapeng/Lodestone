@@ -325,6 +325,14 @@ cp .env.example .env                               # optional: fill in what you 
   <td>Skill install</td>
   <td>Probes for <code>SKILL.md</code> at crawl time; installs by git clone and symlink; detects what is installed across CLI targets</td>
 </tr>
+<tr>
+  <td>Feeds</td>
+  <td><code>GET /feed.xml</code> (Atom) and <code>/feed.json</code> (JSON Feed 1.1) from the same snapshot — plug into any RSS reader, Feishu RSS bot or ntfy</td>
+</tr>
+<tr>
+  <td>Digest push</td>
+  <td><code>radar.py notify</code> or <code>radar.py crawl --notify</code>; Apprise URLs (Telegram / Discord / ntfy / email) with a plain webhook fallback</td>
+</tr>
 </tbody>
 </table>
 <h2 id="how-it-compares">How it compares</h2>
@@ -463,11 +471,11 @@ cd frontend &amp;&amp; npm run dev           # Vite + proxied API on :5174
 <hr />
 <h2 id="三步装好">⚡ 三步装好</h2>
 <pre><code class="language-bash"># 1. 拉代码
-git clone &lt;仓库地址&gt; ~/lodestone
+git clone https://github.com/mcgrapeng/Lodestone.git ~/lodestone
 cd ~/lodestone
 
 # 2. 装 Python 依赖（接 Postgres 时才需要 pg8000）
-.venv/bin/pip install pg8000    # 或 pip install -r requirements.txt
+python3 -m pip install -r requirements.txt
 
 # 3. 前端依赖
 (cd frontend &amp;&amp; npm install --no-audit --no-fund)
@@ -1035,7 +1043,7 @@ for r in d['hot_now'][:5]:
 </section>
 
 <footer class="site-footer">
-  <p>Lodestone · Apache-2.0 · 渲染时间 2026-12-31 14:34</p>
+  <p>Lodestone · Apache-2.0 · 渲染时间 2026-12-31 15:11</p>
   <p>Regenerate: <code>python3 scripts/render_preview.py</code> · Logo: <code>docs/logo.svg</code></p>
 </footer>
 
