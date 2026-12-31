@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react'
 import { Github, RefreshCw, Loader2, Settings } from 'lucide-react'
-import { RadarFilled } from '@appica/icons-react'
 import { Button } from '@appica/ui-react'
 
 // 视觉审查修正：精确到秒的时间戳无信息量 — 相对时间，悬停显示精确值
@@ -53,9 +52,21 @@ export function Header({
       <div className="h-px bg-gradient-to-r from-transparent via-primary/30 to-transparent" />
       <div className="mx-auto flex max-w-7xl items-center gap-4 px-6 py-3">
         <div className="flex items-center gap-2.5">
-          {/* 2026-09 UI 回归 — Appica monochrome 徽标:radar 图标 + token 排版,无渐变 */}
-          <div className="grid h-9 w-9 place-items-center rounded-xl border border-border-muted bg-background-subtle">
-            <RadarFilled className="h-5 w-5 text-primary" />
+          {/* ponytail: 2026-12 — brand mark: split stone with the compass needle
+              (same geometry as frontend/public/favicon.svg), inlined so it
+              inherits currentColor + the accent cyan instead of a stock icon. */}
+          <div
+            className="grid h-9 w-9 place-items-center rounded-xl border border-border-muted bg-background-subtle"
+            aria-hidden="true"
+          >
+            <svg viewBox="0 0 64 64" className="h-5 w-5" fill="none">
+              <path
+                fill="currentColor"
+                fillRule="evenodd"
+                d="M32 12.5 L51.5 32 L32 51.5 L12.5 32 Z M32 12.5 L36.4 32 L32 51.5 L27.6 32 Z"
+              />
+              <path fill="#00D4F0" d="M32 22.25 L34.57 32 L32 41.75 L29.43 32 Z" />
+            </svg>
           </div>
           <div className="leading-tight">
             {/* ponytail: 2026-09 — 升级到 h1。screen reader 用户在 Trending/Cats/

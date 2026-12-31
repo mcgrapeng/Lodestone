@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-label="Lodestone mark">
+  <title>Lodestone mark</title>
+  <rect width="256" height="256" rx="56" fill="#0B0E13"/>
+  <path fill="#F4F6FB" fill-rule="evenodd" d="M128.0 16.0 L240.0 128.0 L128.0 240.0 L16.0 128.0 Z M128.0 16.0 L140.9 128.0 L128.0 240.0 L115.1 128.0 Z"/>
+  <path fill="#00D4F0" d="M128.0 72.0 L142.9 128.0 L128.0 184.0 L113.1 128.0 Z"/>
+</svg>
