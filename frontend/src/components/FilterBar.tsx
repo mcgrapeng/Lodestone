@@ -11,6 +11,7 @@ export interface FilterBarProps {
 
 const SORTS: Array<{ key: SortKey; label: string }> = [
   { key: 'stars', label: '最多 Star' },
+  { key: 'velocity', label: '星速' },
   { key: 'recent', label: '最近更新' },
   { key: 'name', label: '名称' },
 ]

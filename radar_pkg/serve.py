@@ -25,7 +25,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-from radar_pkg import core, detect
+from radar_pkg import core, detect, ranking
 _core_local = core  # ponytail: 2026-09 — /api/local 用 core.start_upgradable_refresh_daemon 等缓存助手
 import db  # ponytail: PG 查询(serve 各端点直接使用)
 from radar_pkg.crawl import audit, crawl, crawl_lock_held, summarize_lock_held, today
@@ -54,6 +54,12 @@ def _sources_payload() -> list[dict]:
         {"name": name, "label": _SOURCE_LABEL[name], "count": int(counts.get(name, 0))}
         for name in _SOURCE_ORDER
     ]
+
+
+def _want_velocity_sort(path: str) -> bool:
+    """True when `?sort=velocity` is requested on /api/data."""
+    qs = urllib.parse.parse_qs(urllib.parse.urlparse(path).query)
+    return qs.get("sort", [""])[0] == "velocity"
 
 
 def _pid_alive(pid: int) -> bool:
@@ -597,6 +603,19 @@ def serve(port=8765):
                         _annotate_local_installed(hot, segs, plugin_segs, per_cli)
                         _annotate_local_installed(cats, segs, plugin_segs, per_cli)
                         _annotate_local_installed(trending_rows, segs, plugin_segs, per_cli)
+                        ranking.annotate_ranking(hot, stars_today)
+                        ranking.annotate_ranking(trending_rows, stars_today)
+                        for _c in cats:
+                            ranking.annotate_ranking(_c.get("repos") or [], stars_today)
+                        if _want_velocity_sort(self.path):
+                            hot = sorted(
+                                hot,
+                                key=lambda r: (
+                                    r.get("velocity_percentile") or 0,
+                                    r.get("stars") or 0,
+                                ),
+                                reverse=True,
+                            )
                         return self._json(
                             {
                                 "hot_now": hot,
@@ -628,6 +647,20 @@ def serve(port=8765):
                     per_cli = _per_cli_installed_map(local_sk)
                     _annotate_local_installed(hot, segs, plugin_segs, per_cli)
                     _annotate_local_installed(cats, segs, plugin_segs, per_cli)
+                    _stars_today_map = snap.get("stars_today") or {}
+                    ranking.annotate_ranking(hot, _stars_today_map)
+                    ranking.annotate_ranking(snap.get("trending") or [], _stars_today_map)
+                    for _c in cats:
+                        ranking.annotate_ranking(_c.get("repos") or [], _stars_today_map)
+                    if _want_velocity_sort(self.path):
+                        hot = sorted(
+                            hot,
+                            key=lambda r: (
+                                r.get("velocity_percentile") or 0,
+                                r.get("stars") or 0,
+                            ),
+                            reverse=True,
+                        )
                     return self._json(
                         {
                             "hot_now": hot,
@@ -1034,6 +1067,7 @@ def serve(port=8765):
                             _installed_segments(local_sk),
                             _build_plugin_segs(local_sk),
                         )
+                        ranking.annotate_ranking(data.get("gainers") or [])
                         data["range"] = "24h"
                         # ponytail: cold start — gain needs consecutive daily crawls (stars_today
                         # from trending + ≥20h of snapshots). Tell the user instead of an empty tab.
@@ -1125,6 +1159,7 @@ def serve(port=8765):
                             (r.get("delta_24h") or 0) + (r.get("recent_activity") or 0)
                         )
                     )
+                    ranking.annotate_ranking(gainers)
                     total = len(gainers)
                     start = (page - 1) * size
                     page_gainers = gainers[start : start + size]

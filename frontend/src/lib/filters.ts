@@ -8,7 +8,7 @@ export type SourceKind = 'github' | 'huggingface' | 'mcp' | 'arxiv' | 'awesome_l
 
 export type SourceCounts = Record<SourceKind, number>
 
-export type SortKey = 'stars' | 'recent' | 'name'
+export type SortKey = 'stars' | 'velocity' | 'recent' | 'name'
 
 export interface RepoFilters {
   query: string
@@ -78,6 +78,12 @@ export function applyFilters(
   const sorted = [...filtered]
   if (sort === 'stars') {
     sorted.sort((a, b) => (b.stars ?? 0) - (a.stars ?? 0))
+  } else if (sort === 'velocity') {
+    sorted.sort(
+      (a, b) =>
+        (b.velocity_percentile ?? 0) - (a.velocity_percentile ?? 0) ||
+        (b.stars ?? 0) - (a.stars ?? 0),
+    )
   } else if (sort === 'recent') {
     // pushed（最后 push）优先，缺失退回 updated，**都无则排最后**。
     // 旧实现 `key(b).localeCompare(key(a))` 对空字符串排序会把无日期的排最前，

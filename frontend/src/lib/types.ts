@@ -14,6 +14,10 @@ export interface Repo {
   updated?: string
   pushed?: string
   stars_today?: number | null
+  // 2026-12 — explainable ranking fields from radar_pkg/ranking.py
+  velocity_percentile?: number
+  is_early_signal?: boolean
+  noise_reason?: string | null
   score?: number
   source?: string               // "github_trending" | "github_search" | "hf_spaces" | ...
   is_ai_relevant?: boolean
