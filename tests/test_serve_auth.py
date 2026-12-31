@@ -1,0 +1,131 @@
+"""Tests for bearer auth on non-loopback binds + install url allowlist.
+
+Run: python3 -m tests.test_serve_auth
+
+Loopback stays free (local dev unchanged). A non-loopback RADAR_HOST must
+carry RADAR_TOKEN, and every /api/* call then needs `Authorization: Bearer`.
+"""
+import os
+import socket
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).parent.parent))
+os.environ.setdefault("no_proxy", "*")
+
+
+def _free_port() -> int:
+    s = socket.socket()
+    s.bind(("127.0.0.1", 0))
+    port = s.getsockname()[1]
+    s.close()
+    return port
+
+
+def _spawn(env_extra: dict, port: int) -> subprocess.Popen:
+    env = os.environ.copy()
+    env["PYTHONPATH"] = str(Path(__file__).parent.parent)
+    env.pop("RADAR_HOST", None)
+    env.pop("RADAR_TOKEN", None)
+    env.update(env_extra)
+    return subprocess.Popen(
+        [sys.executable, "radar.py", "serve", str(port)],
+        cwd=str(Path(__file__).parent.parent),
+        env=env,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        start_new_session=True,
+    )
+
+
+def _wait_port(port: int, timeout: float = 5.0) -> bool:
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        try:
+            with socket.create_connection(("127.0.0.1", port), timeout=0.2):
+                return True
+        except OSError:
+            time.sleep(0.1)
+    return False
+
+
+def _get(port: int, path: str, token: str = "") -> int:
+    req = urllib.request.Request(f"http://127.0.0.1:{port}{path}")
+    if token:
+        req.add_header("Authorization", f"Bearer {token}")
+    try:
+        with urllib.request.urlopen(req, timeout=5) as r:
+            return r.status
+    except urllib.error.HTTPError as e:
+        return e.code
+
+
+def test_refuses_non_loopback_without_token():
+    port = _free_port()
+    p = _spawn({"RADAR_HOST": "0.0.0.0"}, port)
+    try:
+        out, _ = p.communicate(timeout=10)
+        assert p.returncode != 0
+        assert b"refusing to bind non-loopback" in out
+    finally:
+        p.kill()
+
+
+def test_non_loopback_requires_bearer_on_api():
+    port = _free_port()
+    p = _spawn({"RADAR_HOST": "0.0.0.0", "RADAR_TOKEN": "s3cret"}, port)
+    try:
+        assert _wait_port(port), "serve did not bind"
+        assert _get(port, "/api/health") == 401
+        assert _get(port, "/api/health", token="wrong") == 401
+        assert _get(port, "/api/health", token="s3cret") == 200
+    finally:
+        p.terminate()
+        try:
+            p.wait(timeout=3)
+        except Exception:
+            p.kill()
+
+
+def test_loopback_stays_open():
+    port = _free_port()
+    p = _spawn({}, port)
+    try:
+        assert _wait_port(port), "serve did not bind"
+        assert _get(port, "/api/health") == 200
+    finally:
+        p.terminate()
+        try:
+            p.wait(timeout=3)
+        except Exception:
+            p.kill()
+
+
+def test_install_rejects_non_github_url():
+    from radar_pkg.install import install_skill_from_github
+
+    for bad in (
+        "https://evil.example/owner/repo",
+        "http://github.com/owner/repo",
+        "git@github.com:owner/repo.git",
+        "https://github.com.evil.example/owner/repo",
+    ):
+        try:
+            install_skill_from_github("owner/repo", bad)
+        except ValueError as e:
+            assert "github" in str(e).lower()
+        else:
+            raise AssertionError(f"expected ValueError for {bad!r}")
+
+
+if __name__ == "__main__":
+    for name, fn in sorted(
+        {k: v for k, v in list(globals().items()) if k.startswith("test_")}.items()
+    ):
+        fn()
+        print(f"✓ {name}")
+    print("\nAll tests passed.")

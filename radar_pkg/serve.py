@@ -275,6 +275,20 @@ def serve(port=8765):
         # Browsers always send Origin on cross-origin POSTs, so a non-local Origin
         # header = another website trying drive-by installs → reject. Local curl /
         # same-origin Vite proxy send none and pass.
+        # ponytail: security — non-loopback binds must authenticate every /api
+        # call with `Authorization: Bearer $RADAR_TOKEN`. Loopback stays free so
+        # local development and the Vite proxy need no setup.
+        def _auth_forbidden(self) -> bool:
+            host = os.environ.get("RADAR_HOST", "127.0.0.1").strip()
+            if host in ("127.0.0.1", "localhost", "::1"):
+                return False
+            token = os.environ.get("RADAR_TOKEN", "").strip()
+            if not token:
+                return True  # serve() refuses to start in this state; belt and braces
+            header = (self.headers.get("Authorization") or "").strip()
+            import hmac as _hmac
+            return not _hmac.compare_digest(header, f"Bearer {token}")
+
         def _origin_forbidden(self) -> bool:
             origin = (self.headers.get("Origin") or "").strip().lower()
             if not origin:
@@ -374,6 +388,9 @@ def serve(port=8765):
             self.wfile.write(body)
 
         def do_GET(self):
+            if self.path.startswith("/api/") and self._auth_forbidden():
+                self._json({"ok": False, "error": "unauthorized: bearer token required"}, status=401)
+                return
             # ponytail: 2026-09 — /api/health 给 /yz:ai skill 用于探测 serve 存活。
             # 返回 {ok, port, pid, uptime_seconds} — skill 据此决定是否要 /api/restart 杀旧进程。
             # ponytail: 2026-09 — 提前 import core。下方 /api/install/status 等新端点
@@ -1330,6 +1347,9 @@ def serve(port=8765):
             self._serve_static()
 
         def do_POST(self):
+            if self.path.startswith("/api/") and self._auth_forbidden():
+                self._json({"ok": False, "error": "unauthorized: bearer token required"}, status=401)
+                return
             if self._origin_forbidden():
                 self._json({"ok": False, "error": "forbidden origin"}, status=403)
                 return
@@ -1985,7 +2005,12 @@ def serve(port=8765):
     # ponytail: 0.0.0.0 binding is intentionally opt-in — this API can git-clone
     # into users' skill dirs, so the safe default stays loopback.
     import errno as _errno
-    bind_host = os.environ.get("RADAR_HOST", "127.0.0.1")
+    bind_host = os.environ.get("RADAR_HOST", "127.0.0.1").strip()
+    if bind_host not in ("127.0.0.1", "localhost", "::1") and not os.environ.get("RADAR_TOKEN", "").strip():
+        raise SystemExit(
+            "refusing to bind non-loopback RADAR_HOST without RADAR_TOKEN — "
+            "set RADAR_TOKEN in .env (every /api call then needs Authorization: Bearer <token>)"
+        )
     actual_port = port
     httpd = None
     for offset in range(50):
