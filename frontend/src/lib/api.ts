@@ -18,7 +18,15 @@ import type {
   UpgradeResult,
 } from './types'
 
+import { withAuth } from './token'
+
 const BASE = ''  // same-origin via Vite proxy
+
+// Every call goes through withAuth so a non-loopback serve (RADAR_TOKEN set)
+// works from the browser too — loopback serves ignore the header.
+function apiFetch(path: string, init?: RequestInit): Promise<Response> {
+  return fetch(`${BASE}${path}`, withAuth(init))
+}
 
 async function jsonOrThrow<T>(r: Response): Promise<T> {
   if (!r.ok) {
@@ -34,7 +42,7 @@ async function jsonOrThrow<T>(r: Response): Promise<T> {
 
 async function post<T>(path: string, body: unknown): Promise<T> {
   return jsonOrThrow<T>(
-    await fetch(`${BASE}${path}`, {
+    await apiFetch(path, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
@@ -51,7 +59,7 @@ let _dataCache: Snapshot | null = null
 export const api = {
   async getSnapshot(): Promise<Snapshot> {
     const headers: HeadersInit = _dataEtag ? { 'If-None-Match': _dataEtag } : {}
-    const r = await fetch(`${BASE}/api/data`, { headers })
+    const r = await apiFetch('/api/data', { headers })
     if (r.status === 304 && _dataCache) return _dataCache
     const snap = await jsonOrThrow<Snapshot>(r)
     const etag = r.headers.get('ETag')
@@ -63,12 +71,12 @@ export const api = {
   },
 
   async getStats(): Promise<Stats> {
-    return jsonOrThrow(await fetch(`${BASE}/api/stats`))
+    return jsonOrThrow(await apiFetch('/api/stats'))
   },
 
   async searchRepos(q: string, limit = 50): Promise<SearchResponse> {
     return jsonOrThrow(
-      await fetch(`${BASE}/api/search?q=${encodeURIComponent(q)}&limit=${limit}`),
+      await apiFetch(`/api/search?q=${encodeURIComponent(q)}&limit=${limit}`),
     )
   },
 
@@ -77,14 +85,14 @@ export const api = {
     // proxies never see %2F
     const slug = name.split('/').map(encodeURIComponent).join('/')
     return jsonOrThrow(
-      await fetch(`${BASE}/api/repo/${slug}/history?days=${days}`),
+      await apiFetch(`/api/repo/${slug}/history?days=${days}`),
     )
   },
 
   async getGain(minDelta = 50, page = 1, size = 24): Promise<GainPage> {
     return jsonOrThrow(
-      await fetch(
-        `${BASE}/api/gain?min_delta=${minDelta}&page=${page}&size=${size}`,
+      await apiFetch(
+        `/api/gain?min_delta=${minDelta}&page=${page}&size=${size}`,
       ),
     )
   },
@@ -132,7 +140,7 @@ export const api = {
   },
 
   async triggerCrawl(): Promise<{ ok: boolean; pid?: number; error?: string }> {
-    const r = await fetch(`${BASE}/api/crawl`, { method: 'POST' })
+    const r = await apiFetch('/api/crawl', { method: 'POST' })
     if (!r.ok) {
       try {
         const body = await r.json()
@@ -145,7 +153,7 @@ export const api = {
   },
 
   async getSettings(): Promise<Settings | null> {
-    const r = await fetch(`${BASE}/api/settings`)
+    const r = await apiFetch('/api/settings')
     if (!r.ok) throw new Error(`getSettings ${r.status}`)
     const body = await r.json()
     return body.settings ?? null
@@ -175,14 +183,14 @@ export const api = {
   },
 
   async getLlmStatus(): Promise<LlmStatus> {
-    return jsonOrThrow<LlmStatus>(await fetch(`${BASE}/api/llm/status`))
+    return jsonOrThrow<LlmStatus>(await apiFetch('/api/llm/status'))
   },
 
   // ponytail: 2026-09 — 前端爬取进度条轮询。返回 last_lines + 当前 phase + bar 状态。
   // 失败不抛(进度条非关键 UI),返回兜底。
   async getCrawlProgress(): Promise<CrawlProgress> {
     try {
-      return await jsonOrThrow<CrawlProgress>(await fetch(`${BASE}/api/crawl/progress`))
+      return await jsonOrThrow<CrawlProgress>(await apiFetch('/api/crawl/progress'))
     } catch {
       return { running: false, phase: null, label: null, current: null, total: null, pct: null, eta: null, pid: null, started_at: null, elapsed_s: null, log_mtime: null, last_lines: [] }
     }
@@ -193,7 +201,7 @@ export const api = {
   // /api/upgrade?name=X: 同步升级单个 skill(快路径,后端 ls-remote 限流 ~5s)。
   // /api/upgrade-all: 后台 fork 子进程异步跑批量升级,前端转去轮询 install/status。
   async getLocal(): Promise<LocalData> {
-    return jsonOrThrow<LocalData>(await fetch(`${BASE}/api/local`))
+    return jsonOrThrow<LocalData>(await apiFetch('/api/local'))
   },
 
   async upgradeSkill(name: string): Promise<UpgradeResult> {
@@ -205,7 +213,7 @@ export const api = {
   },
 
   async getInstallStatus(): Promise<InstallStatus> {
-    return jsonOrThrow<InstallStatus>(await fetch(`${BASE}/api/install/status`))
+    return jsonOrThrow<InstallStatus>(await apiFetch('/api/install/status'))
   },
 
   // ponytail: 2026-09 — 手动触发 upgradable 重算 + 轮询状态。
@@ -214,6 +222,6 @@ export const api = {
     return post('/api/local/refresh', {})
   },
   async getRefreshStatus(): Promise<RefreshStatus> {
-    return jsonOrThrow<RefreshStatus>(await fetch(`${BASE}/api/local/refresh/status`))
+    return jsonOrThrow<RefreshStatus>(await apiFetch('/api/local/refresh/status'))
   },
 }
