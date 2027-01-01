@@ -218,7 +218,11 @@ def fetch_mcp_registry(max_items: int = 60) -> list:
     latest_per_name: dict[str, tuple[dict, dict]] = {}
 
     while pages < MAX_PAGES:
-        url = REGISTRY_URL + (f"?cursor={cursor}" if cursor else "")
+        # The cursor is an opaque token (base64-ish, can contain + / =). Passing it
+        # raw turns '+' into a space server-side and pagination silently breaks.
+        url = REGISTRY_URL + (
+            f"?cursor={urllib.parse.quote(cursor, safe='')}" if cursor else ""
+        )
         data = _http_get_json(url, timeout=30)
         if not data:
             print(

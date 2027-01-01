@@ -397,7 +397,12 @@ def fetch_recent_active_repos(max_repos: int = 30, days_back: int = 7) -> list:
 
 def _gh_repo_meta(full_name: str) -> dict | None:
     """Query GitHub via `gh` for {stars, topics, pushed_at, description}. Caches per process.
-    Returns None if `gh` unavailable or repo private/missing."""
+    Returns None if `gh` unavailable or repo private/missing.
+
+    Only a definite 404 is cached: a rate-limit / timeout failure used to be
+    cached as None for the rest of the process, so one throttled minute
+    permanently hid every repo enriched afterwards in that run.
+    """
     if not full_name or "/" not in full_name:
         return None
     # ponytail: per-function cache via monkey-patch attribute. Avoids module-level
@@ -416,7 +421,8 @@ def _gh_repo_meta(full_name: str) -> dict | None:
             timeout=15,
         )
         if r.returncode != 0:
-            cache[full_name] = None
+            if "404" in (r.stderr or "") or "not found" in (r.stderr or "").lower():
+                cache[full_name] = None
             return None
         data = json.loads(r.stdout)
         out = {
@@ -430,5 +436,4 @@ def _gh_repo_meta(full_name: str) -> dict | None:
         cache[full_name] = out
         return out
     except Exception:
-        cache[full_name] = None
         return None

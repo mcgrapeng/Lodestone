@@ -82,7 +82,10 @@ def _extract_github_links(md: str) -> set[tuple[str, str]]:
 
 
 def crawl() -> Iterator[dict]:
-    seen = _SEEN
+    # ponytail: 2027-01 — 去重集合按「本次 crawl」作用域,不再复用模块级 _SEEN。
+    # 旧实现第二次 crawl（同进程、测试、或重复调用）会把所有链接都当已见,直接
+    # yield 0 条;同时保留 _SEEN 作为最后一次 crawl 的计数（_get_count 仍可用）。
+    seen: set[str] = set()
     for full_name, ref_path in LISTS:
         print(f"  · awesome: {full_name}", file=sys.stderr)
         md = _fetch_readme(full_name, ref_path)
@@ -105,6 +108,8 @@ def crawl() -> Iterator[dict]:
                 "pushed_at": meta.get("pushed_at"),
                 "source": "awesome_lists",
             }
+    _SEEN.clear()
+    _SEEN.update(seen)
 
 
 if __name__ == "__main__":

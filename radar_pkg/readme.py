@@ -32,6 +32,11 @@ def _fetch_readme_from_github(
     candidates = ["README.md", "readme.md", "README.rst", "README.txt"]
     # ponytail: GitHub raw URL is owner/repo/HEAD/<file>. Use gh CLI to find the
     # default branch first, then raw URL.
+    # A failed `gh api` (rate limit / gh missing) must NOT abort: the branch is
+    # only a hint, and `main` is the overwhelmingly common default. Returning
+    # None here made one rate-limited call drop every README in the batch even
+    # though raw.githubusercontent.com needs no auth.
+    branch = "main"
     try:
         r = subprocess.run(
             ["gh", "api", f"repos/{full_name}"],
@@ -39,12 +44,13 @@ def _fetch_readme_from_github(
             text=True,
             timeout=15,
         )
-        if r.returncode != 0:
-            return None
-        info = json.loads(r.stdout)
-        branch = info.get("default_branch", "main")
+        if r.returncode == 0:
+            info = json.loads(r.stdout)
+            b = info.get("default_branch")
+            if isinstance(b, str) and b.strip():
+                branch = b.strip()
     except Exception:
-        branch = "main"
+        pass
     for fname in candidates:
         url = f"https://raw.githubusercontent.com/{full_name}/{branch}/{fname}"
         # ponytail: macOS Python lacks system certs (same issue as HF fetch).
@@ -116,6 +122,10 @@ def fetch_and_cache_readmes(repos: list, max_workers: int = 6) -> int:
     _t_rm = time.monotonic()
     _done_count = 0
     _bar_step = max(10, len(todo) // 30) if todo else 1  # ~30 updates total
+    # Only the fields this run actually fetched are merged back under the lock.
+    # Merging the whole in-memory entry would overwrite `sections` / `analysis_5d`
+    # written by a concurrent host-LLM /api/save_summary_batch during the fetch.
+    fetched_fields: dict[str, dict] = {}
 
     def _fetch_one(r: dict) -> None:
         nonlocal _done_count
@@ -126,15 +136,11 @@ def fetch_and_cache_readmes(repos: list, max_workers: int = 6) -> int:
         if not fetched:
             return
         raw_md, source_url = fetched
-        # 只更新备料字段 — sections / analysis_5d 留给磁盘合并，避免覆盖宿主 LLM 桶
-        entry = cache.setdefault(full_name.lower(), {})
-        entry.update(
-            {
-                "raw_md": raw_md[:6000],
-                "source_url": source_url,
-                "fetched_at": datetime.datetime.now().isoformat(timespec="seconds"),
-            }
-        )
+        fetched_fields[full_name.lower()] = {
+            "raw_md": raw_md[:6000],
+            "source_url": source_url,
+            "fetched_at": datetime.datetime.now().isoformat(timespec="seconds"),
+        }
         _done_count += 1
         if _have_bar and (_done_count % _bar_step == 0 or _done_count == len(todo)):
             bar("readmes", _done_count, len(todo), width=32)
@@ -153,11 +159,12 @@ def fetch_and_cache_readmes(repos: list, max_workers: int = 6) -> int:
                 if core.README_ZH_CACHE.exists()
                 else {}
             )
-            for k, v in cache.items():
+            for k, v in fetched_fields.items():
                 on_disk[k] = {**on_disk.get(k, {}), **v}
-            tmp = core.README_ZH_CACHE.with_suffix(".json.tmp")
-            tmp.write_text(json.dumps(on_disk, ensure_ascii=False, indent=1))
-            tmp.replace(core.README_ZH_CACHE)
+            core.atomic_json_write(core.README_ZH_CACHE, on_disk)
+            # keep the in-memory view consistent for the caller below
+            for k, v in fetched_fields.items():
+                cache.setdefault(k, {}).update(v)
         except Exception as e:
             print(f"  [warn] readme cache write failed: {e}", file=sys.stderr)
     # 快照侧：intro 桶用 desc 兜底（前端缺桶自然隐藏），competitive 本地匹配注入

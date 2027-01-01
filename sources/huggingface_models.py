@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
 """HuggingFace Models Trending — JSON API for model weights ranked by 7-day likes.
 
-Endpoint: GET https://huggingface.co/api/models?sort=likes7d&limit=N&full=true
-Returns:
+Endpoint: GET https://huggingface.co/api/models?sort=likes7d&limit=N&full=false
+Returns (default/full=false payload — the fields we read are all present there):
   [{ "id": "owner/model", "modelId": "...", "tags": [...], "downloads": N,
      "likes": N, "trendingScore": N, "pipeline_tag": "text-generation",
      "library_name": "transformers", "private": false, "createdAt": "...", ... }]

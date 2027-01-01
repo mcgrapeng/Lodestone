@@ -37,25 +37,64 @@ from radar_pkg.match import (
 from radar_pkg.readme import fetch_and_cache_readmes
 
 
-def acquire_crawl_lock() -> bool:
-    """True = acquired (caller must release); False = another crawl is running."""
+def _crawl_lock_pid() -> int:
     try:
-        fd = os.open(CRAWL_LOCK, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+        return int(CRAWL_LOCK.read_text().strip())
+    except (OSError, ValueError):
+        return 0
+
+
+def _crawl_pid_alive(pid: int) -> bool:
+    if pid <= 0:
+        return False
+    try:
+        os.kill(pid, 0)
+        return True
+    except PermissionError:
+        return True
+    except OSError:
+        return False
+
+
+def acquire_crawl_lock() -> bool:
+    """True = acquired (caller must release); False = another crawl is running.
+
+    ponytail: 2027-01 — 与 core.acquire_named_lock 对齐:除了 mtime 超 stale,
+    还要看锁里的 PID 是否还活着。旧实现只看 mtime,一次 >30min 的长抓取
+    (README 阶段就能超过)会被第二个 crawl 偷锁,第二个 crawl 结束时又把第一个
+    的锁删掉 → 两个 crawl 同时写 latest.json。
+    """
+    try:
+        fd = os.open(CRAWL_LOCK, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o644)
         os.write(fd, str(os.getpid()).encode())
         os.close(fd)
         return True
     except FileExistsError:
-        try:
-            if time.time() - CRAWL_LOCK.stat().st_mtime > CRAWL_LOCK_STALE_S:
-                CRAWL_LOCK.unlink(missing_ok=True)
-                return acquire_crawl_lock()
-        except OSError:
-            pass
+        pass
+    except OSError:
         return False
+    holder = _crawl_lock_pid()
+    alive = _crawl_pid_alive(holder)
+    try:
+        stale = time.time() - CRAWL_LOCK.stat().st_mtime > CRAWL_LOCK_STALE_S
+    except OSError:
+        return False
+    # Steal only when the lock is stale AND its holder is not alive. A live
+    # holder that has been running > stale window (a long crawl) keeps its lock.
+    if stale and not alive:
+        try:
+            CRAWL_LOCK.unlink(missing_ok=True)
+        except OSError:
+            return False
+        return acquire_crawl_lock()
+    return False
 
 
 def release_crawl_lock():
-    CRAWL_LOCK.unlink(missing_ok=True)
+    """只删自己 PID 的锁(防止把别人的锁删掉)。"""
+    holder = _crawl_lock_pid()
+    if holder in (0, os.getpid()):
+        CRAWL_LOCK.unlink(missing_ok=True)
 
 
 def crawl_lock_held() -> bool:
@@ -269,17 +308,34 @@ def _run_llm_analysis(repos: list, force: bool = False) -> int:
     # ponytail: 2026-09 P3 修复 — O(N) dict 索引替代 O(N×M) 内嵌 for。
     # 250 个 repo × 250 个输入 = 62.5k 次比较降到 ~250 次（构建 by_name 一次再 O(1) get）。
     by_name_lower = {(r.get("name") or "").lower(): r for r in repos}
+    analysis_by_key: dict[str, dict] = {}
     for inp in llm_inputs:
         key = inp["name"].lower()
         if key in llm_cache:
-            readme_cache.setdefault(key, {})["analysis_5d"] = llm_cache[key]
+            analysis_by_key[key] = llm_cache[key]
             r = by_name_lower.get(key)
             if r is not None:
                 r["analysis_5d"] = llm_cache[key]
-    try:
-        core.atomic_json_write(core.README_ZH_CACHE, readme_cache)
-    except Exception as e:
-        print(f"  [warn] write analysis_5d back to cache: {e}", file=sys.stderr)
+    # Re-read the shared README cache under the same lock readme.py uses: the
+    # crawl's README phase (raw_md) and a host-LLM /api/save_summary_batch
+    # (sections) write the same file concurrently; writing back our stale
+    # in-memory copy would erase whichever keys landed in between.
+    if analysis_by_key:
+        try:
+            from radar_pkg.readme import _CACHE_LOCK
+
+            with _CACHE_LOCK:
+                on_disk: dict = {}
+                if core.README_ZH_CACHE.exists():
+                    try:
+                        on_disk = json.loads(core.README_ZH_CACHE.read_text())
+                    except Exception:
+                        on_disk = {}
+                for key, value in analysis_by_key.items():
+                    on_disk.setdefault(key, {})["analysis_5d"] = value
+                core.atomic_json_write(core.README_ZH_CACHE, on_disk)
+        except Exception as e:
+            print(f"  [warn] write analysis_5d back to cache: {e}", file=sys.stderr)
     return n
 
 

@@ -207,31 +207,38 @@ def test_is_ai_relevant_blocklist():
 
 def test_crawl_lock_serializes():
     """acquire → second acquire fails → release → acquire works again."""
+    import radar_pkg.crawl as c
+
     with tempfile.TemporaryDirectory() as tmp:
         lock = Path(tmp) / "crawl.lock"
-        with patch.object(radar, "CRAWL_LOCK", lock):
-            assert radar.acquire_crawl_lock() is True
-            assert radar.crawl_lock_held() is True
-            assert radar.acquire_crawl_lock() is False  # second crawl rejected
-            radar.release_crawl_lock()
-            assert radar.crawl_lock_held() is False
-            assert radar.acquire_crawl_lock() is True
-            radar.release_crawl_lock()
+        # Patch the defining module: the lock functions read radar_pkg.crawl.CRAWL_LOCK,
+        # not the radar.py facade re-export (patching the facade left the real
+        # data/crawl.lock in play and let residue break the test run).
+        with patch.object(c, "CRAWL_LOCK", lock):
+            assert c.acquire_crawl_lock() is True
+            assert c.crawl_lock_held() is True
+            assert c.acquire_crawl_lock() is False  # second crawl rejected
+            c.release_crawl_lock()
+            assert c.crawl_lock_held() is False
+            assert c.acquire_crawl_lock() is True
+            c.release_crawl_lock()
 
 
 def test_crawl_lock_stale_is_preempted():
     """A lock file older than the staleness window is treated as crash residue."""
     import os
 
+    import radar_pkg.crawl as c
+
     with tempfile.TemporaryDirectory() as tmp:
         lock = Path(tmp) / "crawl.lock"
         lock.write_text("123")
-        old = radar.time.time() - radar.CRAWL_LOCK_STALE_S - 60
+        old = radar.time.time() - c.CRAWL_LOCK_STALE_S - 60
         os.utime(lock, (old, old))
-        with patch.object(radar, "CRAWL_LOCK", lock):
-            assert radar.crawl_lock_held() is False
-            assert radar.acquire_crawl_lock() is True  # stale lock preempted
-            radar.release_crawl_lock()
+        with patch.object(c, "CRAWL_LOCK", lock):
+            assert c.crawl_lock_held() is False
+            assert c.acquire_crawl_lock() is True  # stale lock preempted
+            c.release_crawl_lock()
 
 
 def test_repo_slug_from_url():
