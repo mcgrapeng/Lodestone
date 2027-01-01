@@ -233,6 +233,8 @@ Chinese deployment walkthrough: [`docs/zh/安装说明.md`](docs/zh/安装说明
 ## Development
 
 ```bash
+ruff check .                            # Python lint (E/F rules)
+pyright                                 # Python type check (0 errors gate)
 python3 -m pytest -q                    # backend tests (Postgres-backed tests skip without PG)
 cd frontend && npm test                 # Vitest + Testing Library
 cd frontend && npm run typecheck        # TypeScript
@@ -246,7 +248,7 @@ Layout: `radar_pkg/` holds the domain logic; `sources/` holds fetchers; `scraper
 
 ## Contributing
 
-Issues and PRs welcome. Keep changes small, add a test where behavior changes, and run `pytest` + `npm test` + `npm run typecheck` before opening a PR.
+Issues and PRs welcome. Keep changes small, add a test where behavior changes, and run `ruff check .` + `pyright` + `pytest` + `npm test` + `npm run typecheck` before opening a PR.
 
 ## License
 

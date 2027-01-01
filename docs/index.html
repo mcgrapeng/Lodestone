@@ -585,7 +585,9 @@ open http://127.0.0.1:8765    # if you bind externally, use ?token=$RADAR_TOKEN 
 <p><strong>Bare metal / systemd.</strong> Set <code>RADAR_HOST=0.0.0.0</code>, <code>RADAR_TOKEN</code>, <code>PGHOST…</code> in <code>.env</code> and run <code>python3 radar.py serve 8765</code> under your supervisor (put nginx/caddy in front for TLS, and add the public origin to <code>RADAR_ALLOWED_ORIGINS</code>).</p>
 <p>Chinese deployment walkthrough: <a href="#install-top"><code>docs/zh/安装说明.md</code></a> and <a href="#manual-top"><code>docs/zh/使用手册.md</code></a>.</p>
 <h2 id="readme-development">Development</h2>
-<pre><code class="language-bash">python3 -m pytest -q                    # backend tests (Postgres-backed tests skip without PG)
+<pre><code class="language-bash">ruff check .                            # Python lint (E/F rules)
+pyright                                 # Python type check (0 errors gate)
+python3 -m pytest -q                    # backend tests (Postgres-backed tests skip without PG)
 cd frontend &amp;&amp; npm test                 # Vitest + Testing Library
 cd frontend &amp;&amp; npm run typecheck        # TypeScript
 cd frontend &amp;&amp; npm run build            # production bundle into frontend/dist
@@ -594,7 +596,7 @@ cd frontend &amp;&amp; npm run dev              # Python API + Vite with hot rel
 <p>For Postgres-backed tests locally, point <code>PGHOST/PGPORT/PGUSER/PGPASSWORD</code> at a running Postgres (CI uses port 5432; a local instance may use another).</p>
 <p>Layout: <code>radar_pkg/</code> holds the domain logic; <code>sources/</code> holds fetchers; <code>scrapers/</code> holds fetch engines; <code>tests/</code> holds the pytest suite. Chinese manuals live in <a href="#manual-top"><code>docs/zh/</code></a>: <a href="#install-top">安装说明</a> and <a href="#manual-top">使用手册</a>. The docs site is rendered from these files by <code>scripts/render_preview.py</code> into <code>docs/index.html</code>.</p>
 <h2 id="readme-contributing">Contributing</h2>
-<p>Issues and PRs welcome. Keep changes small, add a test where behavior changes, and run <code>pytest</code> + <code>npm test</code> + <code>npm run typecheck</code> before opening a PR.</p>
+<p>Issues and PRs welcome. Keep changes small, add a test where behavior changes, and run <code>ruff check .</code> + <code>pyright</code> + <code>pytest</code> + <code>npm test</code> + <code>npm run typecheck</code> before opening a PR.</p>
 <h2 id="readme-license">License</h2>
 <p>Apache-2.0 — see <a href="https://github.com/mcgrapeng/Lodestone/blob/master/LICENSE">LICENSE</a>. The logo mark and wordmark outlines are part of this project; the wordmark is set in Space Grotesk (SIL Open Font License 1.1).</p>
 
@@ -1236,7 +1238,7 @@ for r in d['hot_now'][:5]:
 </section>
 
 <footer class="site-footer">
-  <p>Lodestone · Apache-2.0 · 渲染时间 2027-01-01 06:40</p>
+  <p>Lodestone · Apache-2.0 · 渲染时间 2027-01-01 15:34</p>
   <p>Regenerate: <code>python3 scripts/render_preview.py</code> · Logo: <code>docs/logo.svg</code></p>
 </footer>
 

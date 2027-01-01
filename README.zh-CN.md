@@ -234,6 +234,8 @@ open http://127.0.0.1:8765    # 对外绑定时先用一次 ?token=$RADAR_TOKEN
 ## 开发
 
 ```bash
+ruff check .                            # Python lint（E/F 规则）
+pyright                                 # Python 类型检查（零 error 闸门）
 python3 -m pytest -q                    # 后端测试（无 PG 时 PG 相关用例自动跳过）
 cd frontend && npm test                 # Vitest + Testing Library
 cd frontend && npm run typecheck        # TypeScript
@@ -247,7 +249,7 @@ cd frontend && npm run dev              # Python API + Vite 热更新，:5174
 
 ## 参与贡献
 
-欢迎 issue 与 PR。改动保持小而聚焦，行为变化带上测试，开 PR 前跑 `pytest` + `npm test` + `npm run typecheck`。
+欢迎 issue 与 PR。改动保持小而聚焦，行为变化带上测试，开 PR 前跑 `ruff check .` + `pyright` + `pytest` + `npm test` + `npm run typecheck`。
 
 ## 许可
 

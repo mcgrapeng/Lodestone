@@ -34,3 +34,12 @@ include = ["radar_pkg*", "sources*", "scrapers*", "db*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[tool.ruff]
+target-version = "py310"
+line-length = 120
+exclude = ["frontend", "data", ".venv", "docs/preview"]
+
+[tool.ruff.lint]
+select = ["E", "F"]
+ignore = ["E501"]
