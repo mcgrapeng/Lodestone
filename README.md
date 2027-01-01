@@ -157,11 +157,11 @@ Lodestone does the filtering once, per day, and leaves it on a dashboard:
 
 ### API endpoints
 
-All routes are matched on the path only; unknown `/api/*` routes return JSON 404.
+All routes are matched on the path only (query strings are ignored for routing); unknown `/api/*` routes return JSON 404, and a known route called with the wrong method returns 405 with an `Allow` header. `HEAD` mirrors `GET` without a body; `OPTIONS` lists the allowed methods.
 
 | Method | Path | Returns |
 |---|---|---|
-| GET | `/api/health` | `{ok, port, pid, uptime_seconds, db}` |
+| GET | `/api/health` | `{ok, version, port, pid, uptime_seconds, db}` |
 | GET | `/api/data` | `{hot_now, categories, fetched_at, sources, …}` (ETag-aware) |
 | GET | `/api/search?q=&limit=&offset=` | full-text + substring matches |
 | GET | `/api/gain?min_delta=&page=&size=` | 24h star-gain board |

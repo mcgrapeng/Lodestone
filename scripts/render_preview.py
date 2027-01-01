@@ -46,9 +46,14 @@ def _normalise_local_links(md_html: str) -> str:
 
     def _one(m):
         attr, raw = m.group(1), m.group(2)
-        if re.match(r"[a-zA-Z][a-zA-Z0-9+.-]*:", raw) or raw.startswith("#") or raw.startswith("data:"):
+        if re.match(r"[a-zA-Z][a-zA-Z0-9+.-]*:", raw) or raw.startswith("data:"):
             return m.group(0)
         val = unquote(raw)
+        if raw.startswith("#"):
+            # mistune percent-encodes non-ASCII fragments (`#安装` →
+            # `#%E5%AE%89%E8%A3%85`); heading ids below are plain Unicode, so a
+            # still-encoded TOC link would never scroll.
+            return f'{attr}="{val}"'
         val = re.sub(r"^(?:\.\./)+", "", val)
         return f'{attr}="{val}"'
 
@@ -71,7 +76,9 @@ def fixup(md_html: str, doc_id: str) -> str:
     # Anchor ALL headings. Each rendered doc is embedded in one page, so the id
     # carries the doc namespace (readme-*, install-*, manual-*) to keep ids
     # unique across sections and to make cross-doc anchors unambiguous.
-    doc_ns = doc_id.split("-")[0]
+    # The Chinese README mirrors the English one heading-for-heading, so it
+    # needs its own namespace or the two sections would share ids.
+    doc_ns = "readme-zh" if doc_id.startswith("readme-zh") else doc_id.split("-")[0]
     def _anch(m):
         level, txt = m.group(1), m.group(2)
         anchor_txt = re.sub(r"<[^>]+>", "", txt).lower()
@@ -86,12 +93,12 @@ def fixup(md_html: str, doc_id: str) -> str:
 
     # Rewrite cross-doc .md links to anchors within the same preview
     md_html = re.sub(r'href="README\.md#', 'href="#readme-', md_html)
-    md_html = re.sub(r'href="README\.zh-CN\.md#', 'href="#readme-', md_html)
+    md_html = re.sub(r'href="README\.zh-CN\.md#', 'href="#readme-zh-', md_html)
     md_html = re.sub(r'href="(?:docs/zh/)?安装说明\.md#', 'href="#install-', md_html)
     md_html = re.sub(r'href="(?:docs/zh/)?使用手册\.md#', 'href="#manual-', md_html)
     # Bare cross-doc links (no anchor) point to raw .md files that Pages would
     # serve as plain text — send them to the matching preview section instead.
-    md_html = re.sub(r'href="README\.zh-CN\.md"', 'href="#readme-top"', md_html)
+    md_html = re.sub(r'href="README\.zh-CN\.md"', 'href="#readme-zh-top"', md_html)
     md_html = re.sub(r'href="README\.md"', 'href="#readme-top"', md_html)
     md_html = re.sub(r'href="(?:docs/zh/)?安装说明\.md"', 'href="#install-top"', md_html)
     md_html = re.sub(r'href="(?:docs/zh/)?使用手册\.md"', 'href="#manual-top"', md_html)
@@ -148,6 +155,7 @@ LOGO_PATH = "../logo.svg"  # from docs/preview/ → docs/logo.svg
 
 
 README_MD = (DOCS / "README.md").read_text()
+README_ZH_MD = (DOCS / "README.zh-CN.md").read_text()
 INSTALL_MD = (DOCS / "docs" / "zh" / "安装说明.md").read_text()
 MANUAL_MD = (DOCS / "docs" / "zh" / "使用手册.md").read_text()
 
@@ -178,6 +186,7 @@ def render(name: str, md_text: str, doc_id: str) -> str:
 
 
 README_HTML = render("README", README_MD, "readme-top")
+README_ZH_HTML = render("中文 README", README_ZH_MD, "readme-zh-top")
 INSTALL_HTML = render("安装说明", INSTALL_MD, "install-top")
 MANUAL_HTML = render("使用手册", MANUAL_MD, "manual-top")
 
@@ -185,6 +194,7 @@ MANUAL_HTML = render("使用手册", MANUAL_MD, "manual-top")
 NAV = """
 <nav class="site-nav">
   <a href="#readme-top" class="nav-item">📖 README</a>
+  <a href="#readme-zh-top" class="nav-item">📘 中文 README</a>
   <a href="#install-top" class="nav-item">📦 安装说明</a>
   <a href="#manual-top" class="nav-item">🛠 使用手册</a>
   <a href="https://github.com/mcgrapeng/Lodestone" class="nav-item nav-external" target="_blank" rel="noopener">⭐ GitHub →</a>
@@ -407,6 +417,10 @@ def build_html() -> str:
 
 <section class="doc">
 {README_HTML}
+</section>
+
+<section class="doc">
+{README_ZH_HTML}
 </section>
 
 <section class="doc">

@@ -208,6 +208,7 @@ code.language-bash { color: #a5d6a7; }
 
 <nav class="site-nav">
   <a href="#readme-top" class="nav-item">📖 README</a>
+  <a href="#readme-zh-top" class="nav-item">📘 中文 README</a>
   <a href="#install-top" class="nav-item">📦 安装说明</a>
   <a href="#manual-top" class="nav-item">🛠 使用手册</a>
   <a href="https://github.com/mcgrapeng/Lodestone" class="nav-item nav-external" target="_blank" rel="noopener">⭐ GitHub →</a>
@@ -229,7 +230,7 @@ code.language-bash { color: #a5d6a7; }
   <a href="https://github.com/mcgrapeng/Lodestone/blob/master/LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/github/license/mcgrapeng/Lodestone?style=for-the-badge&labelColor=0B0E13&color=0E9FD8"></a>
 </p>
 
-<p align="center"><b>English</b> · <a href="#readme-top">中文（简体）</a> · <a href="https://mcgrapeng.github.io/Lodestone/">Docs site</a></p>
+<p align="center"><b>English</b> · <a href="#readme-zh-top">中文（简体）</a> · <a href="https://mcgrapeng.github.io/Lodestone/">Docs site</a></p>
 
 <h1 id="readme-top">Lodestone</h1>
 <p><strong>A self-hosted radar that tells you which AI repos, models and skills are worth your next five minutes — and why.</strong></p>
@@ -411,7 +412,7 @@ cp .env.example .env                                 # optional: fill in what yo
 </tbody>
 </table>
 <h3 id="readme-api-endpoints">API endpoints</h3>
-<p>All routes are matched on the path only; unknown <code>/api/*</code> routes return JSON 404.</p>
+<p>All routes are matched on the path only (query strings are ignored for routing); unknown <code>/api/*</code> routes return JSON 404, and a known route called with the wrong method returns 405 with an <code>Allow</code> header. <code>HEAD</code> mirrors <code>GET</code> without a body; <code>OPTIONS</code> lists the allowed methods.</p>
 <table>
 <thead>
 <tr>
@@ -424,7 +425,7 @@ cp .env.example .env                                 # optional: fill in what yo
 <tr>
   <td>GET</td>
   <td><code>/api/health</code></td>
-  <td><code>{ok, port, pid, uptime_seconds, db}</code></td>
+  <td><code>{ok, version, port, pid, uptime_seconds, db}</code></td>
 </tr>
 <tr>
   <td>GET</td>
@@ -603,12 +604,401 @@ cd frontend &amp;&amp; npm run dev              # Python API + Vite with hot rel
 </section>
 
 <section class="doc">
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../readme-header-dark.svg">
+    <img src="../readme-header-light.svg" alt="Lodestone. 你的 AI 工具罗盘。" width="640">
+  </picture>
+</p>
+
+<p align="center">
+  <a href="https://github.com/mcgrapeng/Lodestone/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/mcgrapeng/Lodestone/ci.yml?branch=master&style=for-the-badge&labelColor=0B0E13&color=2EA043"></a>
+  <img alt="Python 3.10+" src="https://img.shields.io/badge/python-3.10%2B-3A78FF?style=for-the-badge&logo=python&logoColor=white&labelColor=0B0E13">
+  <img alt="Node 22+" src="https://img.shields.io/badge/node-22%2B-5FA04E?style=for-the-badge&logo=nodedotjs&logoColor=white&labelColor=0B0E13">
+  <a href="https://github.com/mcgrapeng/Lodestone/blob/master/LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/github/license/mcgrapeng/Lodestone?style=for-the-badge&labelColor=0B0E13&color=0E9FD8"></a>
+</p>
+
+<p align="center"><a href="#readme-top">English</a> · <b>中文（简体）</b> · <a href="https://mcgrapeng.github.io/Lodestone/">文档站</a></p>
+
+<h1 id="readme-zh-top">Lodestone · 磁石</h1>
+<p><strong>每天 5 分钟，给 AI 工程师一份&quot;现在值得关注&quot;清单。</strong></p>
+<p>七个数据源汇成一张中文友好仪表盘，按 27 个用途分类，并把带 <code>SKILL.md</code> 的仓库一键装进 Claude Code、Codex、opencode 或 EasyCode。没有 SaaS、没有账号、没有遥测。它跑在 <code>127.0.0.1</code>，数据进 Postgres（或 JSON 文件），一条命令启动。</p>
+<p><a href="#readme-zh-安装">安装</a> · <a href="#readme-zh-快速上手">快速上手</a> · <a href="#readme-zh-界面">界面</a> · <a href="#readme-zh-它要解决的问题">它要解决的问题</a> · <a href="#readme-zh-功能">功能</a> · <a href="#readme-zh-横向对比">横向对比</a> · <a href="#readme-zh-安全">安全</a> · <a href="#readme-zh-架构">架构</a> · <a href="#readme-zh-部署">部署</a> · <a href="#readme-zh-开发">开发</a> · <a href="#readme-zh-参与贡献">参与贡献</a></p>
+<p align="center">
+  <img src="../screenshots/dashboard-hot.png" width="800" alt="热门视图：聚合仓库、四张统计卡、带已装与 Trending 徽标的卡片墙，按星数排序。">
+</p>
+
+<blockquote>
+<p><strong>可选的 LLM 分析会把仓库名、描述与 README 片段发给你配置的模型</strong>，那个端点可能是公网 API。不配模型时，Lodestone 就是一张纯本地仪表盘。</p>
+</blockquote>
+<h2 id="readme-zh-安装">安装</h2>
+<p>需要 Python 3.10+（3.10 需装 <code>tomli</code> 回退，<code>requirements.txt</code> 已按版本条件声明）、构建前端用的 Node 22+、git、已登录的 <code>gh</code> CLI（<code>gh auth login</code>）。macOS 或 Linux。</p>
+<pre><code class="language-bash">git clone https://github.com/mcgrapeng/Lodestone.git ~/lodestone
+cd ~/lodestone
+python3 -m pip install -r requirements.txt          # pg8000（3.10 另装 tomli）
+(cd frontend &amp;&amp; npm install --no-audit --no-fund &amp;&amp; npm run build)  # React 19 + Vite 6 前端
+cp .env.example .env                                 # 可选：填你要用的变量
+./radar.py crawl                                     # 约 3–5 分钟：抓取、过滤、入库
+./radar.py web                                       # 起在 127.0.0.1:8765 并打开浏览器
+</code></pre>
+<p><code>radar.py web</code> 托管的是已构建的 <code>frontend/dist</code>；跳过 <code>npm run build</code> 时 API 仍可跑，但浏览器会收到指向构建命令的 503。</p>
+<p>想要 Claude Code / Codex / opencode / EasyCode 里的 <code>/yz-ai</code> 斜杠命令？</p>
+<pre><code class="language-bash">./install.sh install     # 把本仓库软链接进各 CLI 的 skills 目录
+./install.sh status      # 验证
+</code></pre>
+<h2 id="readme-zh-快速上手">快速上手</h2>
+<pre><code class="language-bash">./radar.py crawl                       # 抓齐 7 个源写入 Postgres（无 PG 回退 JSON）
+./radar.py today                       # 终端：Top 15 + 分类概览
+./radar.py summarize                   # 5 桶 LLM 分析（需在 Settings 配好 provider）
+./radar.py web                         # 仪表盘 http://127.0.0.1:8765
+</code></pre>
+<p>首次 crawl 会自动建库建表。完全不用 Postgres 也行，会回退到 <code>data/latest.json</code>（设 <code>AI_RADAR_NO_PG=1</code> 可强制纯 JSON 模式）。</p>
+<p>全部 CLI 子命令：</p>
+<table>
+<thead>
+<tr>
+  <th>命令</th>
+  <th>作用</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code>radar.py crawl</code></td>
+  <td>抓取全部数据源、探测 <code>SKILL.md</code>、缓存 README、写入 Postgres/JSON。加 <code>--with-llm</code> 顺带分析，加 <code>--notify</code> 推送摘要</td>
+</tr>
+<tr>
+  <td><code>radar.py serve [port]</code></td>
+  <td>JSON API + 托管 <code>frontend/dist</code>（默认 8765，也认 <code>RADAR_PORT</code>）</td>
+</tr>
+<tr>
+  <td><code>radar.py web [port]</code></td>
+  <td>需要时后台拉起 <code>serve</code>，再打开浏览器</td>
+</tr>
+<tr>
+  <td><code>radar.py today</code></td>
+  <td>终端打印 Top 15 与分类计数</td>
+</tr>
+<tr>
+  <td><code>radar.py summarize [--force]</code></td>
+  <td>对已入库仓库跑 5 桶 LLM 分析（<code>--force</code> 忽略缓存）</td>
+</tr>
+<tr>
+  <td><code>radar.py restart [port]</code></td>
+  <td>在指定端口重启服务</td>
+</tr>
+<tr>
+  <td><code>radar.py notify [--top N]</code></td>
+  <td>把 Top 榜推到 Apprise URL 或 webhook</td>
+</tr>
+<tr>
+  <td><code>radar.py mcp</code></td>
+  <td>只读 MCP stdio 服务</td>
+</tr>
+<tr>
+  <td><code>radar.py skills verify</code></td>
+  <td>对照 <code>data/skills-lock.json</code> 检查已装 skill（漂移退出码 1）</td>
+</tr>
+<tr>
+  <td><code>radar.py audit</code></td>
+  <td>数据质量审计：去重、金融屏蔽残留、来源分布</td>
+</tr>
+</tbody>
+</table>
+<h3 id="readme-zh-mcp-可选">MCP（可选）</h3>
+<p>Lodestone 可以把自己暴露给任意 MCP 客户端（只读 stdio 服务）：</p>
+<pre><code class="language-bash">python3 -m pip install mcp               # MCP Python SDK（pyproject 里是 .[mcp] extra）
+./radar.py mcp                           # stdio：search_repos / get_snapshot / list_local
+</code></pre>
+<p>在 MCP 客户端里把命令指向 <code>python3 radar.py mcp</code>（仓库根目录执行）。三个工具都是只读的 —— 不抓取、不安装。<code>mcp</code> 来自 <code>modelcontextprotocol/python-sdk</code>；Lodestone 未发布到 PyPI，所以直接装 SDK 本身。</p>
+<p>仓库根在 <code>PYTHONPATH</code> 上时，CLI 也可以用 <code>python3 -m radar_pkg &lt;命令&gt;</code> 调用。</p>
+<h2 id="readme-zh-界面">界面</h2>
+<h3 id="readme-zh-热门-默认视图">热门 · 默认视图</h3>
+<p>所有已抓取仓库按 27 个分类分流。<strong>已装</strong>（本机有）和 <strong>Trending</strong>（今日新增）徽标告诉你哪些值得动手 —— 页面顶部那张截图就是这个视图。</p>
+<h3 id="readme-zh-趋势-24-小时星增">趋势 · 24 小时星增</h3>
+<p>从 GitHub Trending 拉取并按 24 小时星增量排序；在多个来源同时登榜的仓库带 <strong>Trending</strong> 标签。</p>
+<p>
+  <img src="../screenshots/dashboard-trending.png" width="800" alt="趋势视图：按 24h 星增排序的卡片。">
+</p>
+
+<h3 id="readme-zh-分类-27-个用途桶">分类 · 27 个用途桶</h3>
+<p>左侧按仓库数排好全部 27 个分类，右侧是当前分类的卡片墙，可按来源过滤。</p>
+<p>
+  <img src="../screenshots/dashboard-cats.png" width="800" alt="分类视图：左侧分类栏，右侧卡片墙。">
+</p>
+
+<h3 id="readme-zh-统计-生态分布">统计 · 生态分布</h3>
+<p>全量数据的语言与主题分布。</p>
+<p>
+  <img src="../screenshots/dashboard-stats.png" width="800" alt="统计视图：语言与主题分布。">
+</p>
+
+<h3 id="readme-zh-本机-你机器上已经装了什么">本机 · 你机器上已经装了什么</h3>
+<p>扫描各 CLI 的 skills 目录，匹配回雷达数据，并标出哪些能升级。</p>
+<p>
+  <img src="../screenshots/dashboard-local.png" width="800" alt="本机标签页：各 CLI 已装的 skills、commands 与 plugins。">
+</p>
+
+<h2 id="readme-zh-它要解决的问题">它要解决的问题</h2>
+<p>GitHub Trending 每天给 25 个仓库然后忘记它们。HuggingFace 首页不主动推新模型。MCP 注册表是原始 JSON。arXiv 一天 100+ 篇论文。盯住这些要么开十几个标签页，要么手动过滤&quot;哪些是 AI&quot;。</p>
+<p>Lodestone 每天替你过滤一次，把结果留在仪表盘上：</p>
+<ul>
+<li><strong>七个源，一张清单</strong>：GitHub（GraphQL 搜索 + Trending）、HuggingFace Spaces、HuggingFace Models、官方 MCP Registry、arXiv、精选 awesome 列表、HackerNews。</li>
+<li><strong>27 个用途桶</strong>，从 AI Agent 到 Doc Parsing，只看你在意的赛道。</li>
+<li><strong>星速与 24h 星增榜</strong>：来自 Postgres 快照，而不只是绝对星数。</li>
+<li><strong>中文优先的卡片</strong>：一句话摘要、结构化段落，以及可选的 5 桶决策摘要（是什么、解决什么、同类、优缺点、何时选）。</li>
+<li><strong>一键装 skill</strong>：带 <code>SKILL.md</code> 的仓库会被标出，可克隆进 Claude Code、Codex、opencode 或 EasyCode。</li>
+</ul>
+<h2 id="readme-zh-功能">功能</h2>
+<table>
+<thead>
+<tr>
+  <th>能力</th>
+  <th>怎么实现</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>7 源抓取</td>
+  <td>GitHub GraphQL（约 420 条查询批量：分类 202 + 池子 220 + new-star 5）+ Trending + HF Spaces + HF Models + MCP 注册表 + arXiv + awesome 列表 + HackerNews；任一源失败不影响其余</td>
+</tr>
+<tr>
+  <td>4 引擎取页阶梯</td>
+  <td><code>httpx</code> → <code>cloudscraper</code> → <code>playwright_stealth</code> → <code>jina</code>，每级结果过质量门（长度 / bot 特征 / 页面结构）才升级。日常只有 <code>httpx</code> 在跑</td>
+</tr>
+<tr>
+  <td>AI 过滤</td>
+  <td>topic 与描述匹配，外加金融/新闻屏蔽，把非 AI 仓库挡在外面</td>
+</tr>
+<tr>
+  <td>Postgres + JSON</td>
+  <td>快照与 24h 星增进 Postgres；<code>data/latest.json</code> 是零配置回退</td>
+</tr>
+<tr>
+  <td>搜索</td>
+  <td><code>GET /api/search</code> 走 Postgres 全文排序 + 子串匹配（中文可用）</td>
+</tr>
+<tr>
+  <td>5 桶分析</td>
+  <td>可选，走 Settings 里配的 Anthropic / OpenAI 兼容 / Ollama；有缓存、增量跑</td>
+</tr>
+<tr>
+  <td>Skill 安装</td>
+  <td>抓取时探测 <code>SKILL.md</code>；git clone + symlink 安装；能识别各 CLI 目标已装状态；<code>skills verify</code> 检查 lockfile 漂移</td>
+</tr>
+<tr>
+  <td>Feed 订阅</td>
+  <td><code>GET /feed.xml</code>（Atom）与 <code>/feed.json</code>（JSON Feed 1.1），同一份快照，可直接接 RSS 阅读器 / 飞书 RSS 机器人 / ntfy</td>
+</tr>
+<tr>
+  <td>主动推送</td>
+  <td><code>radar.py notify</code> 或 <code>radar.py crawl --notify</code>；支持 Apprise URL（Telegram / Discord / ntfy / 邮件），无依赖时回落到普通 webhook</td>
+</tr>
+<tr>
+  <td>只读 MCP 服务</td>
+  <td><code>radar.py mcp</code> 走 stdio 提供 <code>search_repos</code> / <code>get_snapshot</code> / <code>list_local</code>；需先 <code>pip install mcp</code></td>
+</tr>
+</tbody>
+</table>
+<h3 id="readme-zh-api-端点">API 端点</h3>
+<p>路由只按路径匹配（查询串不参与路由）；未知 <code>/api/*</code> 返回 JSON 404，已知路由用错方法返回 405 并带 <code>Allow</code> 头。<code>HEAD</code> 与 <code>GET</code> 同头无体；<code>OPTIONS</code> 返回允许的方法。</p>
+<table>
+<thead>
+<tr>
+  <th>方法</th>
+  <th>路径</th>
+  <th>返回</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>GET</td>
+  <td><code>/api/health</code></td>
+  <td><code>{ok, version, port, pid, uptime_seconds, db}</code></td>
+</tr>
+<tr>
+  <td>GET</td>
+  <td><code>/api/data</code></td>
+  <td><code>{hot_now, categories, fetched_at, sources, …}</code>（支持 ETag）</td>
+</tr>
+<tr>
+  <td>GET</td>
+  <td><code>/api/search?q=&amp;limit=&amp;offset=</code></td>
+  <td>全文 + 子串匹配</td>
+</tr>
+<tr>
+  <td>GET</td>
+  <td><code>/api/gain?min_delta=&amp;page=&amp;size=</code></td>
+  <td>24h 星增榜</td>
+</tr>
+<tr>
+  <td>GET</td>
+  <td><code>/api/stats</code></td>
+  <td>语言 / 主题分布</td>
+</tr>
+<tr>
+  <td>GET</td>
+  <td><code>/api/repo/&lt;owner/repo&gt;/history?days=90</code></td>
+  <td>星标日快照</td>
+</tr>
+<tr>
+  <td>GET</td>
+  <td><code>/api/local</code> · <code>/api/install/status</code> · <code>/api/crawl/progress</code></td>
+  <td>本机清单 + 异步任务状态</td>
+</tr>
+<tr>
+  <td>GET</td>
+  <td><code>/api/settings</code> · <code>/api/llm/status</code></td>
+  <td>LLM 设置 + 分析进度</td>
+</tr>
+<tr>
+  <td>GET</td>
+  <td><code>/feed.xml</code> · <code>/feed.json</code></td>
+  <td>Atom / JSON Feed</td>
+</tr>
+<tr>
+  <td>POST</td>
+  <td><code>/api/crawl</code> · <code>/api/llm/summarize</code> · <code>/api/llm/cancel</code></td>
+  <td>后台任务（已在跑返 409）</td>
+</tr>
+<tr>
+  <td>POST</td>
+  <td><code>/api/install</code> · <code>/api/update</code> · <code>/api/uninstall</code></td>
+  <td>skill 生命周期（只认 GitHub URL）</td>
+</tr>
+<tr>
+  <td>POST</td>
+  <td><code>/api/install_to_target</code> · <code>/api/uninstall_from_target</code></td>
+  <td>按 CLI 分端安装开关</td>
+</tr>
+<tr>
+  <td>POST</td>
+  <td><code>/api/upgrade</code> · <code>/api/upgrade-all</code></td>
+  <td>升级已装 skill</td>
+</tr>
+<tr>
+  <td>POST</td>
+  <td><code>/api/settings</code> · <code>/api/llm/test</code></td>
+  <td>保存白名单设置 / 探测 provider</td>
+</tr>
+<tr>
+  <td>POST</td>
+  <td><code>/api/restart</code></td>
+  <td>在当前端口重启服务</td>
+</tr>
+</tbody>
+</table>
+<h2 id="readme-zh-横向对比">横向对比</h2>
+<table>
+<thead>
+<tr>
+  <th></th>
+  <th><strong>Lodestone</strong></th>
+  <th><a href="https://github.com/duanyytop/agents-radar">agents-radar</a></th>
+  <th><a href="https://github.com/bruceyan1028/discovery-one">discovery-one</a></th>
+  <th><a href="https://github.com/sansan0/TrendRadar">TrendRadar</a></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>形态</td>
+  <td>本地仪表盘 + skill</td>
+  <td>定时日报生成器</td>
+  <td>AI 情报工作台</td>
+  <td>热点监控</td>
+</tr>
+<tr>
+  <td>自托管且带可交互界面</td>
+  <td>✅</td>
+  <td>静态 Pages 站</td>
+  <td>✅</td>
+  <td>✅</td>
+</tr>
+<tr>
+  <td>GitHub 星速 / 24h 星增</td>
+  <td>✅</td>
+  <td>❌</td>
+  <td>❌</td>
+  <td>❌</td>
+</tr>
+<tr>
+  <td>HuggingFace + MCP 注册表 + arXiv</td>
+  <td>✅</td>
+  <td>部分（HF + arXiv）</td>
+  <td>部分（arXiv + GitHub）</td>
+  <td>❌</td>
+</tr>
+<tr>
+  <td>SKILL.md 探测与一键安装</td>
+  <td>✅</td>
+  <td>❌</td>
+  <td>❌</td>
+  <td>❌</td>
+</tr>
+<tr>
+  <td>许可</td>
+  <td>Apache-2.0</td>
+  <td>MIT</td>
+  <td>MIT</td>
+  <td>GPL-3.0</td>
+</tr>
+</tbody>
+</table>
+<p>对比基于各项目 2027 年 1 月的 README 与许可证。</p>
+<h2 id="readme-zh-安全">安全</h2>
+<ul>
+<li><strong>默认只听本机。</strong> <code>radar.py serve</code> 绑 <code>127.0.0.1</code>。要监听外部需设 <code>RADAR_HOST=0.0.0.0</code>，此时必须设 <code>RADAR_TOKEN</code>，且每个 <code>/api/*</code> 请求都要带 bearer 头 —— 非 loopback 且没配 token 时服务器拒绝启动。</li>
+<li><strong>非 loopback 的浏览器鉴权。</strong> 首次打开 <code>http://&lt;host&gt;:8765/?token=&lt;RADAR_TOKEN&gt;</code>：前端会存下 token、把它从 URL 清掉，并在每个 API 调用上带 <code>Authorization: Bearer</code>。</li>
+<li><strong>跨站 POST 被拒绝</strong>，除非 Origin 是本机回环地址（或在 <code>RADAR_ALLOWED_ORIGINS</code> 里），其他网站无法诱导触发安装。</li>
+<li><strong>安装只认 GitHub。</strong> <code>/api/install</code> 只接受与请求 name 匹配的 <code>https://github.com/&lt;owner&gt;/&lt;repo&gt;</code>，服务器不会拿任意 URL 去跑 git。</li>
+<li><strong>请求体有上限。</strong> 超过 1 MiB 或 JSON 格式错误一律 400。</li>
+<li><strong>无遥测、无账号。</strong> 一切都在你的 <code>data/</code> 目录和你的 Postgres 里。</li>
+<li><strong>可选的 LLM 调用</strong> 只发给你配置的那家 provider，载荷是仓库文本。</li>
+</ul>
+<h2 id="readme-zh-架构">架构</h2>
+<pre><code>sources/         7 个抓取器（GitHub GraphQL + Trending、HF Spaces/Models、MCP、arXiv、awesome、HN）
+scrapers/        4 引擎分级取页阶梯，配置驱动的白名单
+radar_pkg/       核心 crawl、match、detect、install、LLM 分析、feed、notify、MCP、serve
+db/              Postgres schema + pg8000 适配，JSON 回退
+frontend/        React 19 + Vite 6 + Tailwind v4 仪表盘（6 个标签页：热门 / 趋势 / 分类 / 本机 / 统计 / 搜索）
+radar.py         CLI 门面：crawl | serve | web | today | summarize | restart | mcp | skills | notify | audit
+data/            运行期快照、缓存、设置（gitignore；种子文件入库）
+</code></pre>
+<p>数据流：<code>crawl</code> 扇出到七个源 → AI 过滤与去重 → <code>SKILL.md</code> 探测 → README 缓存 → upsert 进 Postgres（或 JSON）→ <code>/api/data</code>、<code>/api/search</code>、<code>/api/gain</code> 提供快照 → 前端渲染。所有抓取都走 <code>config.toml [orchestrator].priority</code> 的引擎阶梯，那是唯一白名单。</p>
+<h2 id="readme-zh-部署">部署</h2>
+<p><strong>Docker（单镜像、单端口）。</strong> 镜像内构建前端，由同一个 Python 进程托管在 <code>:8765</code>。</p>
+<pre><code class="language-bash">cp .env.example .env          # 设置 RADAR_TOKEN 与 GH_TOKEN
+docker compose up -d --build  # postgres + lodestone（另带一个每日 crawler 服务）
+open http://127.0.0.1:8765    # 对外绑定时先用一次 ?token=$RADAR_TOKEN
+</code></pre>
+<p>非 loopback 绑定必须设 <code>RADAR_TOKEN</code>，否则 <code>serve.py</code> 拒绝启动。<code>crawler</code> 服务每天跑一次
+<code>radar.py crawl --notify</code>；想立刻刷新：<code>docker compose run --rm crawler python3 radar.py crawl</code>。</p>
+<p><strong>裸机 / systemd。</strong> <code>.env</code> 里设 <code>RADAR_HOST=0.0.0.0</code>、<code>RADAR_TOKEN</code>、<code>PGHOST…</code>，用 supervisor 跑 <code>python3 radar.py serve 8765</code>（前面挂 nginx/caddy 做 TLS，并把公网 origin 加进 <code>RADAR_ALLOWED_ORIGINS</code>）。</p>
+<p>中文部署步骤见 <a href="#install-top"><code>docs/zh/安装说明.md</code></a> 与 <a href="#manual-top"><code>docs/zh/使用手册.md</code></a>。</p>
+<h2 id="readme-zh-开发">开发</h2>
+<pre><code class="language-bash">ruff check .                            # Python lint（E/F 规则）
+pyright                                 # Python 类型检查（零 error 闸门）
+python3 -m pytest -q                    # 后端测试（无 PG 时 PG 相关用例自动跳过）
+cd frontend &amp;&amp; npm test                 # Vitest + Testing Library
+cd frontend &amp;&amp; npm run typecheck        # TypeScript
+cd frontend &amp;&amp; npm run build            # 生产构建到 frontend/dist
+cd frontend &amp;&amp; npm run dev              # Python API + Vite 热更新，:5174
+</code></pre>
+<p>本地跑带 Postgres 的测试时，把 <code>PGHOST/PGPORT/PGUSER/PGPASSWORD</code> 指向一个可用的 Postgres（CI 用 5432，本机实例端口可不同）。</p>
+<p>目录：<code>radar_pkg/</code> 放领域逻辑；<code>sources/</code> 放抓取器；<code>scrapers/</code> 放取页引擎；<code>tests/</code> 是 pytest 套件。中文手册在 <a href="#manual-top"><code>docs/zh/</code></a>：<a href="#install-top">安装说明</a> 与 <a href="#manual-top">使用手册</a>。文档站由 <code>scripts/render_preview.py</code> 从这些文件渲染成 <code>docs/index.html</code>。</p>
+<h2 id="readme-zh-参与贡献">参与贡献</h2>
+<p>欢迎 issue 与 PR。改动保持小而聚焦，行为变化带上测试，开 PR 前跑 <code>ruff check .</code> + <code>pyright</code> + <code>pytest</code> + <code>npm test</code> + <code>npm run typecheck</code>。</p>
+<h2 id="readme-zh-许可">许可</h2>
+<p>Apache-2.0 —— 见 <a href="https://github.com/mcgrapeng/Lodestone/blob/master/LICENSE">LICENSE</a>。新 logo 的字标轮廓用 Space Grotesk（SIL Open Font License 1.1）生成，已转成路径随本项目一同发布。</p>
+
+</section>
+
+<section class="doc">
 <img src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2MDAgMjAwIiB3aWR0aD0iNjAwIiBoZWlnaHQ9IjIwMCIgcm9sZT0iaW1nIiBhcmlhLWxhYmVsPSJMb2Rlc3RvbmUg4oCUIHlvdXIgY29tcGFzcyBmb3IgQUkgdG9vbGluZyI+CiAgPHRpdGxlPkxvZGVzdG9uZSDigJQgeW91ciBjb21wYXNzIGZvciBBSSB0b29saW5nPC90aXRsZT4KICA8cmVjdCB3aWR0aD0iNjAwIiBoZWlnaHQ9IjIwMCIgcng9IjI2IiBmaWxsPSIjMEIwRTEzIi8+CiAgPHBhdGggZmlsbD0iI0Y0RjZGQiIgZD0iTTM1LjYgMjYuMCBMMTc0LjAgMTY0LjQgTDE1NS41IDk1LjIgWiIvPgogIDxwYXRoIGZpbGw9IiMwMEQ0RjAiIGQ9Ik0yNi4wIDM1LjYgTDE2NC40IDE3NC4wIEw5NS4yIDE1NS41IFoiLz4KICA8cGF0aCBmaWxsPSIjRjRGNkZCIiBkPSJNMjAwLjIyIDEwM1Y1OC4ySDIwOC42N1Y5NS4zMkgyMjkuMTVWMTAzWk0yNDkuNTcgMTAzLjlRMjQ0Ljg0IDEwMy45IDI0MS4wNiAxMDEuOThRMjM3LjI4IDEwMC4wNiAyMzUuMTEgOTYuNDFRMjMyLjkzIDkyLjc2IDIzMi45MyA4Ny42NFY4Ni42MlEyMzIuOTMgODEuNSAyMzUuMTEgNzcuODVRMjM3LjI4IDc0LjIgMjQxLjA2IDcyLjI4UTI0NC44NCA3MC4zNiAyNDkuNTcgNzAuMzZRMjU0LjMxIDcwLjM2IDI1OC4wOCA3Mi4yOFEyNjEuODYgNzQuMiAyNjQuMDQgNzcuODVRMjY2LjIxIDgxLjUgMjY2LjIxIDg2LjYyVjg3LjY0UTI2Ni4yMSA5Mi43NiAyNjQuMDQgOTYuNDFRMjYxLjg2IDEwMC4wNiAyNTguMDggMTAxLjk4UTI1NC4zMSAxMDMuOSAyNDkuNTcgMTAzLjlaTTI0OS41NyA5Ni43M1EyNTMuMjggOTYuNzMgMjU1LjcyIDk0LjMzUTI1OC4xNSA5MS45MyAyNTguMTUgODcuNDVWODYuODFRMjU4LjE1IDgyLjMzIDI1NS43NSA3OS45M1EyNTMuMzUgNzcuNTMgMjQ5LjU3IDc3LjUzUTI0NS44NiA3Ny41MyAyNDMuNDMgNzkuOTNRMjQxIDgyLjMzIDI0MSA4Ni44MVY4Ny40NVEyNDEgOTEuOTMgMjQzLjQzIDk0LjMzUTI0NS44NiA5Ni43MyAyNDkuNTcgOTYuNzNaTTI4NS43NCAxMDMuOVEyODEuOTYgMTAzLjkgMjc4LjY2IDEwMi4wMVEyNzUuMzcgMTAwLjEyIDI3My4zOCA5Ni40N1EyNzEuNCA5Mi44MiAyNzEuNCA4Ny42NFY4Ni42MlEyNzEuNCA4MS40MyAyNzMuMzggNzcuNzhRMjc1LjM3IDc0LjE0IDI3OC42MyA3Mi4yNVEyODEuOSA3MC4zNiAyODUuNzQgNzAuMzZRMjg4LjYyIDcwLjM2IDI5MC41NyA3MS4wM1EyOTIuNTIgNzEuNyAyOTMuNzQgNzIuNzNRMjk0Ljk1IDczLjc1IDI5NS41OSA3NC45SDI5Ni43NFY1OC4ySDMwNC44MVYxMDNIMjk2Ljg3Vjk5LjE2SDI5NS43MlEyOTQuNjMgMTAwLjk1IDI5Mi4zNiAxMDIuNDJRMjkwLjA5IDEwMy45IDI4NS43NCAxMDMuOVpNMjg4LjE3IDk2Ljg2UTI5MS44OCA5Ni44NiAyOTQuMzggOTQuNDZRMjk2Ljg3IDkyLjA2IDI5Ni44NyA4Ny40NVY4Ni44MVEyOTYuODcgODIuMiAyOTQuNDEgNzkuOFEyOTEuOTQgNzcuNCAyODguMTcgNzcuNFEyODQuNDYgNzcuNCAyODEuOTYgNzkuOFEyNzkuNDYgODIuMiAyNzkuNDYgODYuODFWODcuNDVRMjc5LjQ2IDkyLjA2IDI4MS45NiA5NC40NlEyODQuNDYgOTYuODYgMjg4LjE3IDk2Ljg2Wk0zMjcuNTMgMTAzLjlRMzIyLjggMTAzLjkgMzE5LjE4IDEwMS44OFEzMTUuNTYgOTkuODYgMzEzLjU1IDk2LjE4UTMxMS41MyA5Mi41IDMxMS41MyA4Ny41MVY4Ni43NFEzMTEuNTMgODEuNzUgMzEzLjUyIDc4LjA3UTMxNS41IDc0LjM5IDMxOS4wOCA3Mi4zOFEzMjIuNjcgNzAuMzYgMzI3LjQgNzAuMzZRMzMyLjA4IDcwLjM2IDMzNS41MyA3Mi40NFEzMzguOTkgNzQuNTIgMzQwLjkxIDc4LjJRMzQyLjgzIDgxLjg4IDM0Mi44MyA4Ni43NFY4OS41SDMxOS43MlEzMTkuODUgOTIuNzYgMzIyLjE2IDk0LjgxUTMyNC40NiA5Ni44NiAzMjcuNzkgOTYuODZRMzMxLjE4IDk2Ljg2IDMzMi43OCA5NS4zOFEzMzQuMzggOTMuOTEgMzM1LjIxIDkyLjEyTDM0MS44IDk1LjU4UTM0MC45MSA5Ny4yNCAzMzkuMjEgOTkuMTlRMzM3LjUyIDEwMS4xNCAzMzQuNyAxMDIuNTJRMzMxLjg4IDEwMy45IDMyNy41MyAxMDMuOVpNMzE5Ljc5IDgzLjQ4SDMzNC42NFEzMzQuMzggODAuNzMgMzMyLjQzIDc5LjA2UTMzMC40OCA3Ny40IDMyNy4zNCA3Ny40UTMyNC4wOCA3Ny40IDMyMi4xNiA3OS4wNlEzMjAuMjQgODAuNzMgMzE5Ljc5IDgzLjQ4Wk0zNjIuNDggMTAzLjlRMzU2LjI3IDEwMy45IDM1Mi4zIDEwMS4yMVEzNDguMzQgOTguNTIgMzQ3LjUgOTMuNTNMMzU0LjkzIDkxLjYxUTM1NS4zOCA5My44NSAzNTYuNDMgOTUuMTNRMzU3LjQ5IDk2LjQxIDM1OS4wNiA5Ni45NVEzNjAuNjIgOTcuNSAzNjIuNDggOTcuNVEzNjUuMyA5Ny41IDM2Ni42NCA5Ni41UTM2Ny45OCA5NS41MSAzNjcuOTggOTQuMDRRMzY3Ljk4IDkyLjU3IDM2Ni43IDkxLjc3UTM2NS40MiA5MC45NyAzNjIuNjEgOTAuNDZMMzYwLjgyIDkwLjE0UTM1Ny40OSA4OS41IDM1NC43NCA4OC4zOFEzNTEuOTggODcuMjYgMzUwLjMyIDg1LjI3UTM0OC42NiA4My4yOSAzNDguNjYgODAuMTVRMzQ4LjY2IDc1LjQyIDM1Mi4xMSA3Mi44OVEzNTUuNTcgNzAuMzYgMzYxLjIgNzAuMzZRMzY2LjUxIDcwLjM2IDM3MC4wMyA3Mi43M1EzNzMuNTUgNzUuMSAzNzQuNjQgNzguOTRMMzY3LjE1IDgxLjI0UTM2Ni42NCA3OC44MSAzNjUuMDcgNzcuNzhRMzYzLjUgNzYuNzYgMzYxLjIgNzYuNzZRMzU4LjkgNzYuNzYgMzU3LjY4IDc3LjU2UTM1Ni40NiA3OC4zNiAzNTYuNDYgNzkuNzdRMzU2LjQ2IDgxLjMgMzU3Ljc0IDgyLjA0UTM1OS4wMiA4Mi43OCAzNjEuMiA4My4xNkwzNjIuOTkgODMuNDhRMzY2LjU4IDg0LjEyIDM2OS40OSA4NS4xOFEzNzIuNCA4Ni4yMyAzNzQuMSA4OC4xOFEzNzUuNzkgOTAuMTQgMzc1Ljc5IDkzLjQ2UTM3NS43OSA5OC40NiAzNzIuMTggMTAxLjE4UTM2OC41NiAxMDMuOSAzNjIuNDggMTAzLjlaTTM5My42NSAxMDNRMzkwLjUyIDEwMyAzODguNTYgMTAxLjA1UTM4Ni42MSA5OS4xIDM4Ni42MSA5NS44M1Y3Ny45MUgzNzguNjhWNzEuMjZIMzg2LjYxVjYxLjRIMzk0LjY4VjcxLjI2SDQwMy4zOFY3Ny45MUgzOTQuNjhWOTQuNDJRMzk0LjY4IDk2LjM0IDM5Ni40NyA5Ni4zNEg0MDIuNjFWMTAzWk00MjMuOTMgMTAzLjlRNDE5LjE5IDEwMy45IDQxNS40MiAxMDEuOThRNDExLjY0IDEwMC4wNiA0MDkuNDYgOTYuNDFRNDA3LjI5IDkyLjc2IDQwNy4yOSA4Ny42NFY4Ni42MlE0MDcuMjkgODEuNSA0MDkuNDYgNzcuODVRNDExLjY0IDc0LjIgNDE1LjQyIDcyLjI4UTQxOS4xOSA3MC4zNiA0MjMuOTMgNzAuMzZRNDI4LjY2IDcwLjM2IDQzMi40NCA3Mi4yOFE0MzYuMjIgNzQuMiA0MzguMzkgNzcuODVRNDQwLjU3IDgxLjUgNDQwLjU3IDg2LjYyVjg3LjY0UTQ0MC41NyA5Mi43NiA0MzguMzkgOTYuNDFRNDM2LjIyIDEwMC4wNiA0MzIuNDQgMTAxLjk4UTQyOC42NiAxMDMuOSA0MjMuOTMgMTAzLjlaTTQyMy45MyA5Ni43M1E0MjcuNjQgOTYuNzMgNDMwLjA3IDk0LjMzUTQzMi41IDkxLjkzIDQzMi41IDg3LjQ1Vjg2LjgxUTQzMi41IDgyLjMzIDQzMC4xIDc5LjkzUTQyNy43IDc3LjUzIDQyMy45MyA3Ny41M1E0MjAuMjIgNzcuNTMgNDE3Ljc4IDc5LjkzUTQxNS4zNSA4Mi4zMyA0MTUuMzUgODYuODFWODcuNDVRNDE1LjM1IDkxLjkzIDQxNy43OCA5NC4zM1E0MjAuMjIgOTYuNzMgNDIzLjkzIDk2LjczWk00NDcuMjkgMTAzVjcxLjI2SDQ1NS4yM1Y3NS40Mkg0NTYuMzhRNDU3LjE1IDczLjc1IDQ1OS4yNiA3Mi4yNVE0NjEuMzcgNzAuNzQgNDY1LjY2IDcwLjc0UTQ2OS4zNyA3MC43NCA0NzIuMTYgNzIuNDRRNDc0Ljk0IDc0LjE0IDQ3Ni40OCA3Ny4xMVE0NzguMDEgODAuMDkgNDc4LjAxIDg0LjA2VjEwM0g0NjkuOTVWODQuN1E0NjkuOTUgODEuMTEgNDY4LjE5IDc5LjMyUTQ2Ni40MyA3Ny41MyA0NjMuMTYgNzcuNTNRNDU5LjQ1IDc3LjUzIDQ1Ny40IDc5Ljk5UTQ1NS4zNiA4Mi40NiA0NTUuMzYgODYuODdWMTAzWk01MDAuNDggMTAzLjlRNDk1Ljc0IDEwMy45IDQ5Mi4xMyAxMDEuODhRNDg4LjUxIDk5Ljg2IDQ4Ni41IDk2LjE4UTQ4NC40OCA5Mi41IDQ4NC40OCA4Ny41MVY4Ni43NFE0ODQuNDggODEuNzUgNDg2LjQ2IDc4LjA3UTQ4OC40NSA3NC4zOSA0OTIuMDMgNzIuMzhRNDk1LjYyIDcwLjM2IDUwMC4zNSA3MC4zNlE1MDUuMDIgNzAuMzYgNTA4LjQ4IDcyLjQ0UTUxMS45NCA3NC41MiA1MTMuODYgNzguMlE1MTUuNzggODEuODggNTE1Ljc4IDg2Ljc0Vjg5LjVINDkyLjY3UTQ5Mi44IDkyLjc2IDQ5NS4xIDk0LjgxUTQ5Ny40MSA5Ni44NiA1MDAuNzQgOTYuODZRNTA0LjEzIDk2Ljg2IDUwNS43MyA5NS4zOFE1MDcuMzMgOTMuOTEgNTA4LjE2IDkyLjEyTDUxNC43NSA5NS41OFE1MTMuODYgOTcuMjQgNTEyLjE2IDk5LjE5UTUxMC40NiAxMDEuMTQgNTA3LjY1IDEwMi41MlE1MDQuODMgMTAzLjkgNTAwLjQ4IDEwMy45Wk00OTIuNzQgODMuNDhINTA3LjU4UTUwNy4zMyA4MC43MyA1MDUuMzggNzkuMDZRNTAzLjQyIDc3LjQgNTAwLjI5IDc3LjRRNDk3LjAyIDc3LjQgNDk1LjEgNzkuMDZRNDkzLjE4IDgwLjczIDQ5Mi43NCA4My40OFoiLz4KICA8cGF0aCBmaWxsPSIjOUNBM0FGIiBkPSJNMjAxLjk0IDEzOFYxMzMuNTZMMTk3LjY5IDEyNS43NUgxOTkuODNMMjAyLjc3IDEzMS4zSDIwMy4wM0wyMDUuOTcgMTI1Ljc1SDIwOC4xTDIwMy44NSAxMzMuNTZWMTM4Wk0yMTIuNCAxMzguMjVRMjExLjEgMTM4LjI1IDIxMC4xIDEzNy43MVEyMDkuMDkgMTM3LjE4IDIwOC41MSAxMzYuMThRMjA3Ljk0IDEzNS4xOCAyMDcuOTQgMTMzLjgyVjEzMy41NlEyMDcuOTQgMTMyLjE5IDIwOC41MSAxMzEuMlEyMDkuMDkgMTMwLjIxIDIxMC4xIDEyOS42N1EyMTEuMSAxMjkuMTMgMjEyLjQgMTI5LjEzUTIxMy42OSAxMjkuMTMgMjE0LjcxIDEyOS42N1EyMTUuNzIgMTMwLjIxIDIxNi4zIDEzMS4yUTIxNi44OCAxMzIuMTkgMjE2Ljg4IDEzMy41NlYxMzMuODJRMjE2Ljg4IDEzNS4xOCAyMTYuMyAxMzYuMThRMjE1LjcyIDEzNy4xOCAyMTQuNzEgMTM3LjcxUTIxMy42OSAxMzguMjUgMjEyLjQgMTM4LjI1Wk0yMTIuNCAxMzYuNjNRMjEzLjU5IDEzNi42MyAyMTQuMzMgMTM1Ljg3UTIxNS4wOCAxMzUuMTEgMjE1LjA4IDEzMy43NlYxMzMuNjFRMjE1LjA4IDEzMi4yNiAyMTQuMzQgMTMxLjVRMjEzLjYxIDEzMC43NCAyMTIuNCAxMzAuNzRRMjExLjIyIDEzMC43NCAyMTAuNDggMTMxLjVRMjA5Ljc0IDEzMi4yNiAyMDkuNzQgMTMzLjYxVjEzMy43NlEyMDkuNzQgMTM1LjExIDIxMC40OCAxMzUuODdRMjExLjIyIDEzNi42MyAyMTIuNCAxMzYuNjNaTTIyMi42NyAxMzguMTZRMjIxLjY5IDEzOC4xNiAyMjAuOTMgMTM3LjcyUTIyMC4xNiAxMzcuMjggMjE5LjcyIDEzNi40OFEyMTkuMjggMTM1LjY3IDIxOS4yOCAxMzQuNTVWMTI5LjM3SDIyMS4wOFYxMzQuNDNRMjIxLjA4IDEzNS41NSAyMjEuNjQgMTM2LjA4UTIyMi4yIDEzNi42MiAyMjMuMiAxMzYuNjJRMjI0LjMgMTM2LjYyIDIyNC45OCAxMzUuODdRMjI1LjY1IDEzNS4xMyAyMjUuNjUgMTMzLjczVjEyOS4zN0gyMjcuNDVWMTM4SDIyNS42OVYxMzYuNzFIMjI1LjQxUTIyNS4xNiAxMzcuMjMgMjI0LjUzIDEzNy42OVEyMjMuOSAxMzguMTYgMjIyLjY3IDEzOC4xNlpNMjMwLjM2IDEzOFYxMjkuMzdIMjMyLjEzVjEzMC4zOUgyMzIuNDFRMjMyLjYyIDEyOS44NCAyMzMuMDggMTI5LjU5UTIzMy41NSAxMjkuMzQgMjM0LjIzIDEyOS4zNEgyMzUuMjZWMTMwLjk3SDIzNC4xNlEyMzMuMjggMTMwLjk3IDIzMi43MiAxMzEuNDVRMjMyLjE2IDEzMS45MyAyMzIuMTYgMTMyLjkzVjEzOFpNMjQ2LjExIDEzOC4yNVEyNDQuODYgMTM4LjI1IDI0My44NiAxMzcuNzJRMjQyLjg1IDEzNy4xOSAyNDIuMjYgMTM2LjJRMjQxLjY4IDEzNS4yIDI0MS42OCAxMzMuOFYxMzMuNTdRMjQxLjY4IDEzMi4xNyAyNDIuMjYgMTMxLjE4UTI0Mi44NSAxMzAuMTkgMjQzLjg2IDEyOS42NlEyNDQuODYgMTI5LjEzIDI0Ni4xMSAxMjkuMTNRMjQ3LjM1IDEyOS4xMyAyNDguMjIgMTI5LjU4UTI0OS4xIDEzMC4wNCAyNDkuNjMgMTMwLjc5UTI1MC4xNyAxMzEuNTQgMjUwLjMyIDEzMi40NUwyNDguNTcgMTMyLjgyUTI0OC40OSAxMzIuMjQgMjQ4LjIxIDEzMS43N1EyNDcuOTMgMTMxLjMgMjQ3LjQyIDEzMS4wMlEyNDYuOTEgMTMwLjc0IDI0Ni4xNCAxMzAuNzRRMjQ1LjM5IDEzMC43NCAyNDQuNzggMTMxLjA4UTI0NC4xOCAxMzEuNDIgMjQzLjgzIDEzMi4wNlEyNDMuNDggMTMyLjcgMjQzLjQ4IDEzMy42MVYxMzMuNzZRMjQzLjQ4IDEzNC42OCAyNDMuODMgMTM1LjMyUTI0NC4xOCAxMzUuOTcgMjQ0Ljc4IDEzNi4zUTI0NS4zOSAxMzYuNjMgMjQ2LjE0IDEzNi42M1EyNDcuMjggMTM2LjYzIDI0Ny44NyAxMzYuMDVRMjQ4LjQ3IDEzNS40NiAyNDguNjIgMTM0LjU1TDI1MC4zOCAxMzQuOTZRMjUwLjE3IDEzNS44NSAyNDkuNjMgMTM2LjZRMjQ5LjEgMTM3LjM1IDI0OC4yMiAxMzcuOFEyNDcuMzUgMTM4LjI1IDI0Ni4xMSAxMzguMjVaTTI1Ni43NSAxMzguMjVRMjU1LjQ1IDEzOC4yNSAyNTQuNDUgMTM3LjcxUTI1My40NCAxMzcuMTggMjUyLjg3IDEzNi4xOFEyNTIuMjkgMTM1LjE4IDI1Mi4yOSAxMzMuODJWMTMzLjU2UTI1Mi4yOSAxMzIuMTkgMjUyLjg3IDEzMS4yUTI1My40NCAxMzAuMjEgMjU0LjQ1IDEyOS42N1EyNTUuNDUgMTI5LjEzIDI1Ni43NSAxMjkuMTNRMjU4LjA1IDEyOS4xMyAyNTkuMDYgMTI5LjY3UTI2MC4wNyAxMzAuMjEgMjYwLjY1IDEzMS4yUTI2MS4yMyAxMzIuMTkgMjYxLjIzIDEzMy41NlYxMzMuODJRMjYxLjIzIDEzNS4xOCAyNjAuNjUgMTM2LjE4UTI2MC4wNyAxMzcuMTggMjU5LjA2IDEzNy43MVEyNTguMDUgMTM4LjI1IDI1Ni43NSAxMzguMjVaTTI1Ni43NSAxMzYuNjNRMjU3Ljk0IDEzNi42MyAyNTguNjggMTM1Ljg3UTI1OS40MyAxMzUuMTEgMjU5LjQzIDEzMy43NlYxMzMuNjFRMjU5LjQzIDEzMi4yNiAyNTguNjkgMTMxLjVRMjU3Ljk2IDEzMC43NCAyNTYuNzUgMTMwLjc0UTI1NS41OCAxMzAuNzQgMjU0LjgzIDEzMS41UTI1NC4wOSAxMzIuMjYgMjU0LjA5IDEzMy42MVYxMzMuNzZRMjU0LjA5IDEzNS4xMSAyNTQuODMgMTM1Ljg3UTI1NS41OCAxMzYuNjMgMjU2Ljc1IDEzNi42M1pNMjYzLjcyIDEzOFYxMjkuMzdIMjY1LjQ5VjEzMC4zOUgyNjUuNzdRMjY2LjAxIDEyOS45MyAyNjYuNTUgMTI5LjU4UTI2Ny4xIDEyOS4yMyAyNjguMDIgMTI5LjIzUTI2OC45OSAxMjkuMjMgMjY5LjU3IDEyOS42M1EyNzAuMTYgMTMwLjAyIDI3MC40NiAxMzAuNjNIMjcwLjc0UTI3MS4wMyAxMzAuMDQgMjcxLjYgMTI5LjYzUTI3Mi4xNyAxMjkuMjMgMjczLjIyIDEyOS4yM1EyNzQuMDYgMTI5LjIzIDI3NC43MSAxMjkuNTdRMjc1LjM2IDEyOS45MSAyNzUuNzQgMTMwLjU5UTI3Ni4xMyAxMzEuMjYgMjc2LjEzIDEzMi4yNlYxMzhIMjc0LjMyVjEzMi40UTI3NC4zMiAxMzEuNjEgMjczLjkgMTMxLjE4UTI3My40NyAxMzAuNzUgMjcyLjY4IDEzMC43NVEyNzEuODQgMTMwLjc1IDI3MS4zMyAxMzEuM1EyNzAuODIgMTMxLjg0IDI3MC44MiAxMzIuODVWMTM4SDI2OS4wMlYxMzIuNFEyNjkuMDIgMTMxLjYxIDI2OC41OSAxMzEuMThRMjY4LjE2IDEzMC43NSAyNjcuMzggMTMwLjc1UTI2Ni41NCAxMzAuNzUgMjY2LjAzIDEzMS4zUTI2NS41MiAxMzEuODQgMjY1LjUyIDEzMi44NVYxMzhaTTI3OC45NyAxNDEuNVYxMjkuMzdIMjgwLjc0VjEzMC42MkgyODEuMDFRMjgxLjM1IDEzMC4wNCAyODIuMDIgMTI5LjU4UTI4Mi42OSAxMjkuMTMgMjgzLjk1IDEyOS4xM1EyODUuMDQgMTI5LjEzIDI4NS45NCAxMjkuNjVRMjg2Ljg0IDEzMC4xOCAyODcuMzkgMTMxLjE3UTI4Ny45NCAxMzIuMTYgMjg3Ljk0IDEzMy41NlYxMzMuODJRMjg3Ljk0IDEzNS4yMiAyODcuNCAxMzYuMjFRMjg2Ljg2IDEzNy4xOSAyODUuOTUgMTM3LjcyUTI4NS4wNCAxMzguMjUgMjgzLjk1IDEzOC4yNVEyODMuMTIgMTM4LjI1IDI4Mi41NCAxMzguMDNRMjgxLjk2IDEzNy44MiAyODEuNjEgMTM3LjVRMjgxLjI2IDEzNy4xOCAyODEuMDUgMTM2LjgzSDI4MC43N1YxNDEuNVpNMjgzLjQzIDEzNi42N1EyODQuNjIgMTM2LjY3IDI4NS4zNyAxMzUuOTJRMjg2LjEyIDEzNS4xNiAyODYuMTIgMTMzLjc2VjEzMy42MVEyODYuMTIgMTMyLjIyIDI4NS4zNiAxMzEuNDdRMjg0LjYgMTMwLjcyIDI4My40MyAxMzAuNzJRMjgyLjI3IDEzMC43MiAyODEuNTEgMTMxLjQ3UTI4MC43NSAxMzIuMjIgMjgwLjc1IDEzMy42MVYxMzMuNzZRMjgwLjc1IDEzNS4xNiAyODEuNTEgMTM1LjkyUTI4Mi4yNyAxMzYuNjcgMjgzLjQzIDEzNi42N1pNMjkzLjExIDEzOC4yNVEyOTIuMTkgMTM4LjI1IDI5MS40NiAxMzcuOTNRMjkwLjczIDEzNy42MiAyOTAuMyAxMzdRMjg5Ljg4IDEzNi4zOSAyODkuODggMTM1LjUxUTI4OS44OCAxMzQuNjIgMjkwLjMgMTM0LjA0UTI5MC43MyAxMzMuNDUgMjkxLjQ4IDEzMy4xNVEyOTIuMjIgMTMyLjg1IDI5My4xNyAxMzIuODVIMjk1Ljc5VjEzMi4yOVEyOTUuNzkgMTMxLjU0IDI5NS4zNCAxMzEuMDlRMjk0Ljg4IDEzMC42MyAyOTMuOTQgMTMwLjYzUTI5My4wMSAxMzAuNjMgMjkyLjUyIDEzMS4wN1EyOTIuMDMgMTMxLjUxIDI5MS44NyAxMzIuMjFMMjkwLjE5IDEzMS42NlEyOTAuNCAxMzAuOTcgMjkwLjg2IDEzMC40UTI5MS4zMyAxMjkuODMgMjkyLjEgMTI5LjQ4UTI5Mi44NyAxMjkuMTMgMjkzLjk1IDEyOS4xM1EyOTUuNjMgMTI5LjEzIDI5Ni42IDEyOS45OVEyOTcuNTYgMTMwLjg0IDI5Ny41NiAxMzIuNDJWMTM1Ljk3UTI5Ny41NiAxMzYuNSAyOTguMDUgMTM2LjVIMjk4Ljc4VjEzOEgyOTcuNDRRMjk2LjgyIDEzOCAyOTYuNDQgMTM3LjY5UTI5Ni4wNSAxMzcuMzcgMjk2LjA1IDEzNi44M1YxMzYuNzhIMjk1Ljc5UTI5NS42NSAxMzcuMDQgMjk1LjM3IDEzNy4zOVEyOTUuMDkgMTM3Ljc0IDI5NC41NSAxMzcuOTlRMjk0IDEzOC4yNSAyOTMuMTEgMTM4LjI1Wk0yOTMuMzggMTM2Ljc2UTI5NC40NiAxMzYuNzYgMjk1LjEyIDEzNi4xNFEyOTUuNzkgMTM1LjUxIDI5NS43OSAxMzQuNDNWMTM0LjI1SDI5My4yN1EyOTIuNTUgMTM0LjI1IDI5Mi4xMiAxMzQuNTZRMjkxLjY4IDEzNC44NyAyOTEuNjggMTM1LjQ2UTI5MS42OCAxMzYuMDYgMjkyLjEzIDEzNi40MVEyOTIuNTkgMTM2Ljc2IDI5My4zOCAxMzYuNzZaTTMwNC4yNSAxMzguMjVRMzAyLjYgMTM4LjI1IDMwMS41MiAxMzcuNTFRMzAwLjQzIDEzNi43OCAzMDAuMTkgMTM1LjI5TDMwMS44NyAxMzQuODhRMzAyLjAxIDEzNS42IDMwMi4zNCAxMzYuMDJRMzAyLjY3IDEzNi40NCAzMDMuMTcgMTM2LjYyUTMwMy42NyAxMzYuNzkgMzA0LjI1IDEzNi43OVEzMDUuMTEgMTM2Ljc5IDMwNS41NyAxMzYuNDZRMzA2LjAzIDEzNi4xMyAzMDYuMDMgMTM1LjZRMzA2LjAzIDEzNS4wOCAzMDUuNTkgMTM0LjgzUTMwNS4xNiAxMzQuNTkgMzA0LjMgMTM0LjQzTDMwMy43IDEzNC4zMlEzMDIuODMgMTM0LjE3IDMwMi4xMSAxMzMuODdRMzAxLjM5IDEzMy41NyAzMDAuOTggMTMzLjA1UTMwMC41NiAxMzIuNTIgMzAwLjU2IDEzMS43UTMwMC41NiAxMzAuNDcgMzAxLjQ3IDEyOS44UTMwMi4zOCAxMjkuMTMgMzAzLjg4IDEyOS4xM1EzMDUuMzMgMTI5LjEzIDMwNi4yNyAxMjkuNzhRMzA3LjIgMTMwLjQ0IDMwNy40OSAxMzEuNTZMMzA1LjgxIDEzMi4wM1EzMDUuNjUgMTMxLjI1IDMwNS4xNCAxMzAuOTJRMzA0LjYzIDEzMC42IDMwMy44OCAxMzAuNlEzMDMuMTQgMTMwLjYgMzAyLjczIDEzMC44N1EzMDIuMzEgMTMxLjE0IDMwMi4zMSAxMzEuNjNRMzAyLjMxIDEzMi4xNiAzMDIuNzIgMTMyLjRRMzAzLjEzIDEzMi42NSAzMDMuODMgMTMyLjc3TDMwNC40NCAxMzIuODdRMzA1LjM3IDEzMy4wMyAzMDYuMTQgMTMzLjMxUTMwNi45MSAxMzMuNTkgMzA3LjM1IDEzNC4xMlEzMDcuOCAxMzQuNjQgMzA3LjggMTM1LjUxUTMwNy44IDEzNi44MSAzMDYuODQgMTM3LjUzUTMwNS44OCAxMzguMjUgMzA0LjI1IDEzOC4yNVpNMzEzLjY5IDEzOC4yNVEzMTIuMDQgMTM4LjI1IDMxMC45NiAxMzcuNTFRMzA5Ljg3IDEzNi43OCAzMDkuNjIgMTM1LjI5TDMxMS4zMSAxMzQuODhRMzExLjQ0IDEzNS42IDMxMS43OCAxMzYuMDJRMzEyLjExIDEzNi40NCAzMTIuNjEgMTM2LjYyUTMxMy4xMSAxMzYuNzkgMzEzLjY5IDEzNi43OVEzMTQuNTQgMTM2Ljc5IDMxNS4wMSAxMzYuNDZRMzE1LjQ3IDEzNi4xMyAzMTUuNDcgMTM1LjZRMzE1LjQ3IDEzNS4wOCAzMTUuMDMgMTM0LjgzUTMxNC41OSAxMzQuNTkgMzEzLjc0IDEzNC40M0wzMTMuMTQgMTM0LjMyUTMxMi4yNyAxMzQuMTcgMzExLjU1IDEzMy44N1EzMTAuODMgMTMzLjU3IDMxMC40MSAxMzMuMDVRMzA5Ljk5IDEzMi41MiAzMDkuOTkgMTMxLjdRMzA5Ljk5IDEzMC40NyAzMTAuOSAxMjkuOFEzMTEuODEgMTI5LjEzIDMxMy4zMiAxMjkuMTNRMzE0Ljc3IDEyOS4xMyAzMTUuNzEgMTI5Ljc4UTMxNi42NCAxMzAuNDQgMzE2LjkyIDEzMS41NkwzMTUuMjQgMTMyLjAzUTMxNS4wOCAxMzEuMjUgMzE0LjU4IDEzMC45MlEzMTQuMDcgMTMwLjYgMzEzLjMyIDEzMC42UTMxMi41OCAxMzAuNiAzMTIuMTYgMTMwLjg3UTMxMS43NCAxMzEuMTQgMzExLjc0IDEzMS42M1EzMTEuNzQgMTMyLjE2IDMxMi4xNSAxMzIuNFEzMTIuNTYgMTMyLjY1IDMxMy4yNiAxMzIuNzdMMzEzLjg4IDEzMi44N1EzMTQuODEgMTMzLjAzIDMxNS41NyAxMzMuMzFRMzE2LjM0IDEzMy41OSAzMTYuNzkgMTM0LjEyUTMxNy4yNCAxMzQuNjQgMzE3LjI0IDEzNS41MVEzMTcuMjQgMTM2LjgxIDMxNi4yNyAxMzcuNTNRMzE1LjMxIDEzOC4yNSAzMTMuNjkgMTM4LjI1Wk0zMjUuODYgMTM4VjEzMC45SDMyMy40NFYxMjkuMzdIMzI1Ljg2VjEyNy40OFEzMjUuODYgMTI2LjY5IDMyNi4zMyAxMjYuMjJRMzI2LjggMTI1Ljc1IDMyNy41OSAxMjUuNzVIMzI5LjgxVjEyNy4yN0gzMjguMTdRMzI3LjY2IDEyNy4yNyAzMjcuNjYgMTI3LjhWMTI5LjM3SDMzMC4xNVYxMzAuOUgzMjcuNjZWMTM4Wk0zMzUuOTMgMTM4LjI1UTMzNC42MyAxMzguMjUgMzMzLjYyIDEzNy43MVEzMzIuNjIgMTM3LjE4IDMzMi4wNCAxMzYuMThRMzMxLjQ2IDEzNS4xOCAzMzEuNDYgMTMzLjgyVjEzMy41NlEzMzEuNDYgMTMyLjE5IDMzMi4wNCAxMzEuMlEzMzIuNjIgMTMwLjIxIDMzMy42MiAxMjkuNjdRMzM0LjYzIDEyOS4xMyAzMzUuOTMgMTI5LjEzUTMzNy4yMiAxMjkuMTMgMzM4LjI0IDEyOS42N1EzMzkuMjUgMTMwLjIxIDMzOS44MyAxMzEuMlEzNDAuNDEgMTMyLjE5IDM0MC40MSAxMzMuNTZWMTMzLjgyUTM0MC40MSAxMzUuMTggMzM5LjgzIDEzNi4xOFEzMzkuMjUgMTM3LjE4IDMzOC4yNCAxMzcuNzFRMzM3LjIyIDEzOC4yNSAzMzUuOTMgMTM4LjI1Wk0zMzUuOTMgMTM2LjYzUTMzNy4xMiAxMzYuNjMgMzM3Ljg2IDEzNS44N1EzMzguNiAxMzUuMTEgMzM4LjYgMTMzLjc2VjEzMy42MVEzMzguNiAxMzIuMjYgMzM3Ljg3IDEzMS41UTMzNy4xMyAxMzAuNzQgMzM1LjkzIDEzMC43NFEzMzQuNzUgMTMwLjc0IDMzNC4wMSAxMzEuNVEzMzMuMjYgMTMyLjI2IDMzMy4yNiAxMzMuNjFWMTMzLjc2UTMzMy4yNiAxMzUuMTEgMzM0LjAxIDEzNS44N1EzMzQuNzUgMTM2LjYzIDMzNS45MyAxMzYuNjNaTTM0Mi44OSAxMzhWMTI5LjM3SDM0NC42NlYxMzAuMzlIMzQ0Ljk0UTM0NS4xNSAxMjkuODQgMzQ1LjYyIDEyOS41OVEzNDYuMDggMTI5LjM0IDM0Ni43NiAxMjkuMzRIMzQ3LjhWMTMwLjk3SDM0Ni42OVEzNDUuODIgMTMwLjk3IDM0NS4yNiAxMzEuNDVRMzQ0LjcgMTMxLjkzIDM0NC43IDEzMi45M1YxMzhaTTM1My40NCAxMzggMzU2Ljk0IDEyNS43NUgzNjAuMjZMMzYzLjc1IDEzOEgzNjEuODFMMzYxIDEzNS4xMUgzNTYuMkwzNTUuNCAxMzhaTTM1Ni42OCAxMzMuMzZIMzYwLjUzTDM1OC43NCAxMjYuOTJIMzU4LjQ2Wk0zNjUuNjYgMTM4VjEyNS43NUgzNjcuNTVWMTM4Wk0zNzguMzYgMTM4UTM3Ny41NyAxMzggMzc3LjExIDEzNy41M1EzNzYuNjQgMTM3LjA2IDM3Ni42NCAxMzYuMjdWMTMwLjlIMzc0LjI2VjEyOS4zN0gzNzYuNjRWMTI2LjUySDM3OC40NFYxMjkuMzdIMzgxLjAyVjEzMC45SDM3OC40NFYxMzUuOTVRMzc4LjQ0IDEzNi40OCAzNzguOTQgMTM2LjQ4SDM4MC43NFYxMzhaTTM4Ny4xMSAxMzguMjVRMzg1LjgyIDEzOC4yNSAzODQuODEgMTM3LjcxUTM4My44MSAxMzcuMTggMzgzLjIzIDEzNi4xOFEzODIuNjUgMTM1LjE4IDM4Mi42NSAxMzMuODJWMTMzLjU2UTM4Mi42NSAxMzIuMTkgMzgzLjIzIDEzMS4yUTM4My44MSAxMzAuMjEgMzg0LjgxIDEyOS42N1EzODUuODIgMTI5LjEzIDM4Ny4xMSAxMjkuMTNRMzg4LjQxIDEyOS4xMyAzODkuNDIgMTI5LjY3UTM5MC40NCAxMzAuMjEgMzkxLjAxIDEzMS4yUTM5MS41OSAxMzIuMTkgMzkxLjU5IDEzMy41NlYxMzMuODJRMzkxLjU5IDEzNS4xOCAzOTEuMDEgMTM2LjE4UTM5MC40NCAxMzcuMTggMzg5LjQyIDEzNy43MVEzODguNDEgMTM4LjI1IDM4Ny4xMSAxMzguMjVaTTM4Ny4xMSAxMzYuNjNRMzg4LjMgMTM2LjYzIDM4OS4wNSAxMzUuODdRMzg5Ljc5IDEzNS4xMSAzODkuNzkgMTMzLjc2VjEzMy42MVEzODkuNzkgMTMyLjI2IDM4OS4wNiAxMzEuNVEzODguMzIgMTMwLjc0IDM4Ny4xMSAxMzAuNzRRMzg1Ljk0IDEzMC43NCAzODUuMiAxMzEuNVEzODQuNDUgMTMyLjI2IDM4NC40NSAxMzMuNjFWMTMzLjc2UTM4NC40NSAxMzUuMTEgMzg1LjIgMTM1Ljg3UTM4NS45NCAxMzYuNjMgMzg3LjExIDEzNi42M1pNMzk4LjEyIDEzOC4yNVEzOTYuODMgMTM4LjI1IDM5NS44MiAxMzcuNzFRMzk0LjgyIDEzNy4xOCAzOTQuMjQgMTM2LjE4UTM5My42NiAxMzUuMTggMzkzLjY2IDEzMy44MlYxMzMuNTZRMzkzLjY2IDEzMi4xOSAzOTQuMjQgMTMxLjJRMzk0LjgyIDEzMC4yMSAzOTUuODIgMTI5LjY3UTM5Ni44MyAxMjkuMTMgMzk4LjEyIDEyOS4xM1EzOTkuNDIgMTI5LjEzIDQwMC40NCAxMjkuNjdRNDAxLjQ1IDEzMC4yMSA0MDIuMDMgMTMxLjJRNDAyLjYxIDEzMi4xOSA0MDIuNjEgMTMzLjU2VjEzMy44MlE0MDIuNjEgMTM1LjE4IDQwMi4wMyAxMzYuMThRNDAxLjQ1IDEzNy4xOCA0MDAuNDQgMTM3LjcxUTM5OS40MiAxMzguMjUgMzk4LjEyIDEzOC4yNVpNMzk4LjEyIDEzNi42M1EzOTkuMzEgMTM2LjYzIDQwMC4wNiAxMzUuODdRNDAwLjggMTM1LjExIDQwMC44IDEzMy43NlYxMzMuNjFRNDAwLjggMTMyLjI2IDQwMC4wNyAxMzEuNVEzOTkuMzMgMTMwLjc0IDM5OC4xMiAxMzAuNzRRMzk2Ljk1IDEzMC43NCAzOTYuMjEgMTMxLjVRMzk1LjQ2IDEzMi4yNiAzOTUuNDYgMTMzLjYxVjEzMy43NlEzOTUuNDYgMTM1LjExIDM5Ni4yMSAxMzUuODdRMzk2Ljk1IDEzNi42MyAzOTguMTIgMTM2LjYzWk00MDUuMDkgMTM4VjEyNS43NUg0MDYuOVYxMzhaTTQwOS44MiAxMzhWMTI5LjM3SDQxMS42M1YxMzhaTTQxMC43NCAxMjguMlE0MTAuMjEgMTI4LjIgNDA5Ljg1IDEyNy44NlE0MDkuNDkgMTI3LjUyIDQwOS40OSAxMjYuOTdRNDA5LjQ5IDEyNi40MyA0MDkuODUgMTI2LjA5UTQxMC4yMSAxMjUuNzUgNDEwLjc0IDEyNS43NVE0MTEuMjggMTI1Ljc1IDQxMS42MyAxMjYuMDlRNDExLjk4IDEyNi40MyA0MTEuOTggMTI2Ljk3UTQxMS45OCAxMjcuNTIgNDExLjYzIDEyNy44NlE0MTEuMjggMTI4LjIgNDEwLjc0IDEyOC4yWk00MTQuNTUgMTM4VjEyOS4zN0g0MTYuMzJWMTMwLjY3SDQxNi42UTQxNi44NSAxMzAuMTQgNDE3LjQ4IDEyOS42OVE0MTguMTEgMTI5LjIzIDQxOS4zNSAxMjkuMjNRNDIwLjMzIDEyOS4yMyA0MjEuMDkgMTI5LjY3UTQyMS44NSAxMzAuMTEgNDIyLjI5IDEzMC45UTQyMi43MyAxMzEuNyA0MjIuNzMgMTMyLjgyVjEzOEg0MjAuOTJWMTMyLjk2UTQyMC45MiAxMzEuODQgNDIwLjM2IDEzMS4zMVE0MTkuOCAxMzAuNzcgNDE4LjgyIDEzMC43N1E0MTcuNyAxMzAuNzcgNDE3LjAzIDEzMS41MVE0MTYuMzYgMTMyLjI0IDQxNi4zNiAxMzMuNjRWMTM4Wk00MjUuMTUgMTMzLjczVjEzMy40N1E0MjUuMTUgMTMyLjEgNDI1LjcgMTMxLjE0UTQyNi4yNSAxMzAuMTggNDI3LjE2IDEyOS42NVE0MjguMDcgMTI5LjEzIDQyOS4xNSAxMjkuMTNRNDMwLjQxIDEyOS4xMyA0MzEuMDkgMTI5LjZRNDMxLjc2IDEzMC4wNyA0MzIuMDggMTMwLjYySDQzMi4zNlYxMjkuMzdINDM0LjExVjEzOS43N1E0MzQuMTEgMTQwLjU2IDQzMy42NCAxNDEuMDNRNDMzLjE4IDE0MS41IDQzMi4zNyAxNDEuNUg0MjYuNTZWMTM5LjkzSDQzMS44MVE0MzIuMzIgMTM5LjkzIDQzMi4zMiAxMzkuNFYxMzYuNjVINDMyLjA0UTQzMS44NSAxMzYuOTcgNDMxLjUgMTM3LjNRNDMxLjE1IDEzNy42MyA0MzAuNTggMTM3Ljg0UTQzMC4wMSAxMzguMDUgNDI5LjE1IDEzOC4wNVE0MjguMDcgMTM4LjA1IDQyNy4xNSAxMzcuNTRRNDI2LjIzIDEzNy4wMiA0MjUuNjkgMTM2LjA1UTQyNS4xNSAxMzUuMDggNDI1LjE1IDEzMy43M1pNNDI5LjY0IDEzNi40OFE0MzAuODIgMTM2LjQ4IDQzMS41OCAxMzUuNzNRNDMyLjM0IDEzNC45OSA0MzIuMzQgMTMzLjY4VjEzMy41MlE0MzIuMzQgMTMyLjE3IDQzMS41OSAxMzEuNDVRNDMwLjgzIDEzMC43MiA0MjkuNjQgMTMwLjcyUTQyOC40OSAxMzAuNzIgNDI3LjczIDEzMS40NVE0MjYuOTcgMTMyLjE3IDQyNi45NyAxMzMuNTJWMTMzLjY4UTQyNi45NyAxMzQuOTkgNDI3LjczIDEzNS43M1E0MjguNDkgMTM2LjQ4IDQyOS42NCAxMzYuNDhaTTQzOC4xIDEzOC4yNVE0MzcuNDkgMTM4LjI1IDQzNy4wOCAxMzcuODRRNDM2LjY3IDEzNy40NCA0MzYuNjcgMTM2LjgxUTQzNi42NyAxMzYuMTggNDM3LjA4IDEzNS43OVE0MzcuNDkgMTM1LjM5IDQzOC4xIDEzNS4zOVE0MzguNzEgMTM1LjM5IDQzOS4xMyAxMzUuOFE0MzkuNTQgMTM2LjIgNDM5LjU0IDEzNi44MVE0MzkuNTQgMTM3LjQ0IDQzOS4xMyAxMzcuODRRNDM4LjcxIDEzOC4yNSA0MzguMSAxMzguMjVaIi8+Cjwvc3ZnPgo=" alt="Lodestone · 磁石 · 你的 AI 工程师罗盘" width="540">
 
 <h1 id="install-top">🧭 安装说明</h1>
 <p>把 Lodestone 装起来、跑起来，让它每天给你送 5 分钟的&quot;值得看&quot;清单。</p>
 <blockquote>
-<p>📖 这是什么 / 为什么 → <a href="#readme-top">README</a>
+<p>📖 这是什么 / 为什么 → <a href="#readme-zh-top">README</a>
 🛠️ 命令清单 / 故障排查 → <a href="#manual-top">使用手册</a></p>
 </blockquote>
 <hr />
@@ -778,7 +1168,7 @@ rm -rf ~/lodestone/data/*    # 清数据快照（可选）
 <h2 id="install-下一步">🚀 下一步</h2>
 <ul>
 <li>🛠️ 怎么用 → <a href="#manual-top">使用手册</a></li>
-<li>📖 这是什么 → <a href="#readme-top">README</a></li>
+<li>📖 这是什么 → <a href="#readme-zh-top">README</a></li>
 <li>🤖 <code>/yz-ai</code> skill 触发入口 → <a href="https://github.com/mcgrapeng/Lodestone/blob/master/SKILL.md">SKILL.md</a></li>
 </ul>
 
@@ -790,7 +1180,7 @@ rm -rf ~/lodestone/data/*    # 清数据快照（可选）
 <h1 id="manual-top">📖 使用手册</h1>
 <blockquote>
 <p><strong>Lodestone 怎么用、命令清单、爬虫引擎怎么选、出错了怎么办 —— 全在这里。</strong></p>
-<p>📦 安装看 <a href="#install-top">安装说明</a> · 📖 项目总览看 <a href="#readme-top">README</a> · 🤖 <code>/yz-ai</code> 入口看 <a href="https://github.com/mcgrapeng/Lodestone/blob/master/SKILL.md">SKILL.md</a></p>
+<p>📦 安装看 <a href="#install-top">安装说明</a> · 📖 项目总览看 <a href="#readme-zh-top">README</a> · 🤖 <code>/yz-ai</code> 入口看 <a href="https://github.com/mcgrapeng/Lodestone/blob/master/SKILL.md">SKILL.md</a></p>
 </blockquote>
 <hr />
 <h2 id="manual-这是什么">🎯 这是什么</h2>
@@ -1238,7 +1628,7 @@ for r in d['hot_now'][:5]:
 </section>
 
 <footer class="site-footer">
-  <p>Lodestone · Apache-2.0 · 渲染时间 2027-01-01 07:35</p>
+  <p>Lodestone · Apache-2.0 · 渲染时间 2027-01-01 21:28</p>
   <p>Regenerate: <code>python3 scripts/render_preview.py</code> · Logo: <code>docs/logo.svg</code></p>
 </footer>
 

@@ -157,11 +157,11 @@ Lodestone 每天替你过滤一次，把结果留在仪表盘上：
 
 ### API 端点
 
-路由只按路径匹配；未知 `/api/*` 返回 JSON 404。
+路由只按路径匹配（查询串不参与路由）；未知 `/api/*` 返回 JSON 404，已知路由用错方法返回 405 并带 `Allow` 头。`HEAD` 与 `GET` 同头无体；`OPTIONS` 返回允许的方法。
 
 | 方法 | 路径 | 返回 |
 |---|---|---|
-| GET | `/api/health` | `{ok, port, pid, uptime_seconds, db}` |
+| GET | `/api/health` | `{ok, version, port, pid, uptime_seconds, db}` |
 | GET | `/api/data` | `{hot_now, categories, fetched_at, sources, …}`（支持 ETag） |
 | GET | `/api/search?q=&limit=&offset=` | 全文 + 子串匹配 |
 | GET | `/api/gain?min_delta=&page=&size=` | 24h 星增榜 |
