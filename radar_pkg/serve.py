@@ -9,6 +9,10 @@ _PROJECT_ROOT_FROM_INIT = _os_for_path.path.dirname(_os_for_path.path.dirname(_o
 if _PROJECT_ROOT_FROM_INIT not in _sys_for_path.path:
     _sys_for_path.path.insert(0, _PROJECT_ROOT_FROM_INIT)
 
+# Bundled stdlib imports sit after the sys.path bootstrap above, so E402 is
+# expected here (ruff: noqa per line would be noise; one file-level marker).
+# ruff: noqa: E402
+
 import datetime
 import http.server
 import json
@@ -17,18 +21,17 @@ import signal as _signal
 import socketserver
 import subprocess
 import sys
-import threading
 import time
-import webbrowser
 import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
 
-from radar_pkg import core, detect, ranking
-_core_local = core  # ponytail: 2026-09 — /api/local 用 core.start_upgradable_refresh_daemon 等缓存助手
 import db  # ponytail: PG 查询(serve 各端点直接使用)
-from radar_pkg.crawl import audit, crawl, crawl_lock_held, summarize_lock_held, today
+from radar_pkg import core, ranking
+from radar_pkg.crawl import crawl_lock_held, summarize_lock_held
+
+_core_local = core  # ponytail: 2026-09 — /api/local 用 core.start_upgradable_refresh_daemon 等缓存助手
 
 
 # ponytail: 2026-09 FU-marquee — short labels shown in the Header marquee text
@@ -314,7 +317,7 @@ def _pid_alive(pid: int) -> bool:
         return False
     except PermissionError:
         return True  # 进程存在,只是当前用户没权限信号
-from radar_pkg.core import DATA, ROOT, is_ai_relevant
+from radar_pkg.core import DATA, ROOT
 from radar_pkg.detect import SUPPORTED_CLIS, detect_cli_tools, detect_local_skills, invalidate_local_scan
 from radar_pkg.install import install_skill_from_github, uninstall_skill
 from radar_pkg.match import _annotate_local_installed, _build_plugin_segs, _installed_segments, _per_cli_installed_map
@@ -326,6 +329,12 @@ _SERVE_STARTED_AT = time.time()
 
 class _BadRequest(Exception):
     """Malformed HTTP request body — handlers map this to 400, not 500."""
+
+
+def _listening_port(server) -> int:
+    """Bound TCP port of the running server (`server_address` is a 2-tuple)."""
+    addr = server.server_address
+    return int(addr[1]) if isinstance(addr, tuple) else 0
 
 
 # ponytail: 2026-09 — /yz:ai skill 通过 /api/restart 触发的服务端重启工具。流程:
@@ -499,8 +508,63 @@ def serve(port=8765):
     socketserver.ThreadingTCPServer.allow_reuse_address = True
 
     class Handler(http.server.BaseHTTPRequestHandler):
-        def log_message(self, fmt, *args):
+        # Hide the Python/BaseHTTPRequestHandler banner from `Server:`.
+        server_version = "Lodestone"
+        sys_version = ""
+
+        # Every response gets these; HTML responses additionally get a CSP.
+        _BASE_HEADERS = (
+            ("X-Content-Type-Options", "nosniff"),
+            ("Referrer-Policy", "no-referrer"),
+            ("X-Frame-Options", "DENY"),
+            ("Cross-Origin-Opener-Policy", "same-origin"),
+        )
+        _CSP = (
+            "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+            "img-src 'self' data:; connect-src 'self'; font-src 'self'; "
+            "object-src 'none'; base-uri 'self'; form-action 'none'; frame-ancestors 'none'"
+        )
+        _HTML_RESPONSE = False
+
+        def version_string(self) -> str:
+            return self.server_version
+
+        def send_response(self, code, message=None):
+            # One Handler instance serves every request on a keep-alive connect-
+            # ion, so per-response flags must be reset here.
+            self._HTML_RESPONSE = False
+            super().send_response(code, message)
+
+        def send_header(self, keyword, value):
+            if keyword.lower() == "content-type" and "text/html" in str(value).lower():
+                self._HTML_RESPONSE = True
+            super().send_header(keyword, value)
+
+        def end_headers(self):
+            for name, value in self._BASE_HEADERS:
+                self.send_header(name, value)
+            if self._HTML_RESPONSE:
+                self.send_header("Content-Security-Policy", self._CSP)
+            super().end_headers()
+
+        def log_message(self, format, *args):
             sys.stderr.write(f"  [{self.command}] {self.path}\n")
+
+        def _write(self, body: bytes) -> None:
+            """Write a response body unless this is a HEAD request."""
+            if self.command != "HEAD":
+                self.wfile.write(body)
+
+        # HEAD = GET's headers without the body. stdlib send_error already
+        # skips the body for HEAD; our own writers go through _write().
+        def do_HEAD(self):
+            self.do_GET()
+
+        def do_OPTIONS(self):
+            self.send_response(204)
+            self.send_header("Allow", "GET, HEAD, POST, OPTIONS")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
 
         # ponytail: security — this server can clone repos into your skills dirs.
         # Browsers always send Origin on cross-origin POSTs, so a non-local Origin
@@ -569,7 +633,7 @@ def serve(port=8765):
             if tag:
                 self.send_header("ETag", tag)
             self.end_headers()
-            self.wfile.write(body)
+            self._write(body)
 
         # ponytail: 2026-12 — cap request bodies so a misbehaving client can't
         # make the handler allocate unbounded memory. 1 MiB is far above any
@@ -631,7 +695,7 @@ def serve(port=8765):
                 # ponytail: 文件名带 hash → 内容变名字变，可放心长缓存
                 self.send_header("Cache-Control", "public, max-age=86400")
                 self.end_headers()
-                self.wfile.write(body)
+                self._write(body)
                 return
             # SPA 兜底：其余路径（含 /）都回 index.html，路由由前端接管
             body = (root / "index.html").read_bytes()
@@ -640,7 +704,7 @@ def serve(port=8765):
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-cache")
             self.end_headers()
-            self.wfile.write(body)
+            self._write(body)
 
         def _send_body(self, body: bytes, content_type: str, cache: str = "no-cache"):
             self.send_response(200)
@@ -648,7 +712,7 @@ def serve(port=8765):
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", cache)
             self.end_headers()
-            self.wfile.write(body)
+            self._write(body)
 
         def do_GET(self):
             # ponytail: 2026-12 — feed endpoints sit outside /api so any RSS
@@ -683,7 +747,7 @@ def serve(port=8765):
             if self.path == "/api/health":
                 self._json({
                     "ok": True,
-                    "port": self.server.server_address[1],
+                    "port": _listening_port(self.server),
                     "pid": os.getpid(),
                     "uptime_seconds": round(time.time() - _SERVE_STARTED_AT, 1),
                     "db": bool(db._DB_OK),
@@ -768,7 +832,6 @@ def serve(port=8765):
                 eta = None
                 last_lines: list[str] = []
                 pid = None
-                started_at = None
                 log_mtime = None
                 if log_path.exists():
                     try:
@@ -1163,7 +1226,7 @@ def serve(port=8765):
                                     # would otherwise show in by_lang. Compare case-
                                     # insensitively since the allowlist uses Title Case
                                     # but data may come in any case.
-                                    if key != "—" and key not in LANG_ALLOWLIST and key.lower() not in {l.lower() for l in LANG_ALLOWLIST}:
+                                    if key != "—" and key not in LANG_ALLOWLIST and key.lower() not in {item.lower() for item in LANG_ALLOWLIST}:
                                         continue
                                     counts[key] = counts.get(key, 0) + 1
                             # sort by count desc, keep top 15
@@ -1334,7 +1397,8 @@ def serve(port=8765):
                     # Build minimal test request per provider
                     if provider == "anthropic":
                         if not fields.get("api_key"):
-                            self._json({"ok": False, "error": "anthropic.api_key required"}); return
+                            self._json({"ok": False, "error": "anthropic.api_key required"})
+                            return
                         payload = {"model": fields.get("model", "claude-3-5-haiku-latest"), "max_tokens": 5, "messages": [{"role": "user", "content": "hi"}]}
                         req = urllib.request.Request(
                             "https://api.anthropic.com/v1/messages",
@@ -1344,7 +1408,8 @@ def serve(port=8765):
                         )
                     elif provider == "openai":
                         if not fields.get("api_key"):
-                            self._json({"ok": False, "error": "openai.api_key required"}); return
+                            self._json({"ok": False, "error": "openai.api_key required"})
+                            return
                         base = (fields.get("base_url") or "https://api.openai.com/v1").rstrip("/")
                         payload = {"model": fields.get("model", "gpt-4o-mini"), "max_tokens": 5, "messages": [{"role": "user", "content": "hi"}]}
                         req = urllib.request.Request(
@@ -1395,7 +1460,7 @@ def serve(port=8765):
                 try:
                     # Default to the port this server actually listens on (so a
                     # RADAR_PORT / fallback port survives a restart); ?port=N wins.
-                    port = self.server.server_address[1]
+                    port = _listening_port(self.server)
                     from urllib.parse import urlparse as _up, parse_qs as _pq
                     q = _up(self.path).query
                     if "port" in _pq(q):
@@ -1912,8 +1977,10 @@ def serve(port=8765):
                             break
                         time.sleep(0.1)
                     else:
-                        try: os.kill(pid, _signal.SIGKILL)
-                        except Exception: pass
+                        try:
+                            os.kill(pid, _signal.SIGKILL)
+                        except Exception:
+                            pass
                     from radar_pkg.crawl import _write_llm_status as _wls
                     _wls(
                         running=False, current=0, total=0, analyzed_running=0,
