@@ -1127,14 +1127,35 @@ def atomic_json_write(path, payload) -> None:
     """ponytail: 2026-09 — 集中原子写。tmp + replace 防两类数据丢失:
     1. 进程被杀中途截断 → tmp 留下垃圾,.json 仍是上一次完整数据
     2. 并发 writer A 写到一半被 B 覆盖 → A 丢 B 写完,B 写完不丢
-    替代原 7 处 `Path(path).write_text(json.dumps(...))` 直写。"""
+    替代原 7 处 `Path(path).write_text(json.dumps(...))` 直写。
+
+    ponytail: 2027-01 — 临时文件名必须唯一。旧实现用固定 `<name>.json.tmp`,
+    两个并发 writer 共享同一个 tmp:一个 rename 走了,另一个 → FileNotFoundError,
+    或把自己的半成品发布出去。用 pid + thread id + 随机后缀。
+    """
     import json
+    import os as _os
+    import tempfile as _tempfile
     from pathlib import Path as _P
+
     p = _P(path)
     p.parent.mkdir(parents=True, exist_ok=True)
-    tmp = p.with_suffix(p.suffix + ".tmp")
-    tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=1))
-    tmp.replace(p)
+    fd, tmp_name = _tempfile.mkstemp(
+        prefix=p.name + ".", suffix=".tmp", dir=str(p.parent)
+    )
+    tmp = _P(tmp_name)
+    try:
+        with _os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(json.dumps(payload, ensure_ascii=False, indent=1))
+            f.flush()
+            _os.fsync(f.fileno())
+        tmp.replace(p)
+    except BaseException:
+        try:
+            tmp.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise
 
 
 # ponytail: 2026-09 — install / upgrade / uninstall 共用锁三件套。
@@ -1231,15 +1252,25 @@ def acquire_named_lock(lock_path, stale_s: int) -> bool:
 
 
 def release_named_lock(lock_path) -> None:
-    """只删自己 PID 的锁(防止链式踩踏)。"""
+    """只删自己 PID 的锁(防止链式踩踏)。
+
+    ponytail: 2027-01 — 旧实现无条件 unlink 主锁:acquire 会在 holder 超时/死亡后
+    偷锁(重写 inode 为别人的 PID),原 holder 的 finally 于是把新 holder 的锁也删了,
+    两个 install 并发跑同一 SKILLS_CACHE。现在读锁内 PID 比对,不是自己就不动。
+    """
     import os as _os
     pid = _os.getpid()
     pidfile = lock_path.with_name(f"{lock_path.name}.{pid}")
-    # 兼容旧锁(无 .<pid> 后缀,只写数字):删 lock_path 自身
     try:
-        lock_path.unlink(missing_ok=True)
+        holder = _parse_pid_from_lock(lock_path)
     except OSError:
-        pass
+        holder = 0
+    # 兼容旧锁(只写数字、无 .<pid> 后缀):内容 PID 是自己才删。
+    if holder in (0, pid):
+        try:
+            lock_path.unlink(missing_ok=True)
+        except OSError:
+            pass
     pidfile.unlink(missing_ok=True)
 
 

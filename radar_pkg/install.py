@@ -310,6 +310,50 @@ def _save_origins(origins: dict) -> None:
     core.atomic_json_write(core.SKILL_ORIGINS, origins)
 
 
+def _find_origin(
+    skill_origins: dict, name: str, info: dict | None = None
+) -> tuple[str | None, dict | None]:
+    """解析一个 skill 的 origin 记录。
+
+    SKILL_ORIGINS 的键是裸 repo 名（`ecc`），而调用方既可能传裸名（detect 的
+    skills 字典键、前端 LocalTab 的 name）也可能传 `owner/repo`（/api/upgrade
+    ?name=...、upgradable 缓存键）。旧实现只做 exact `skill_origins.get(name)`，
+    于是任何一边格式不一致 → 找不到 origin → 整个「可升级」系统静默空转。
+
+    查找顺序：exact key → origin_full（detect 从 symlink 目标还原出的 owner/repo）
+    → origin 记录里的 (owner, repo) 字段 → 裸 repo 段后缀匹配。
+    """
+    if not skill_origins:
+        return None, None
+    candidates = [name]
+    full = (info or {}).get("origin_full")
+    if isinstance(full, str) and full:
+        candidates.append(full)
+    for cand in candidates:
+        if cand in skill_origins:
+            return cand, skill_origins[cand]
+    owner = name.split("/", 1)[0] if "/" in name else None
+    repo = name.split("/")[-1]
+    for k, v in skill_origins.items():
+        if isinstance(v, dict) and v.get("owner") == owner and v.get("repo") == repo:
+            return k, v
+    for k, v in skill_origins.items():
+        if k == repo or k.endswith("/" + repo):
+            return k, v
+    return None, None
+
+
+def _origin_repo(origin: dict, name: str) -> tuple[str, str]:
+    """(owner, repo) — 优先取 origin 记录的字段,回退名字解析。"""
+    owner = origin.get("owner") or ""
+    repo = origin.get("repo") or ""
+    if not owner and "/" in name:
+        owner = name.split("/", 1)[0]
+    if not repo:
+        repo = name.split("/")[-1]
+    return owner, repo
+
+
 def compute_upgradable(
     skills: dict,
     origins: dict | None = None,
@@ -320,7 +364,9 @@ def compute_upgradable(
     progress_callback(current, total, latest_name) 可选,每 ~5 个 skill 触发一次,
     让 daemon / 手动 refresh 都能上报进度,前端 banner 可见「5/292 正在检查」。
 
-    返回 {name: {local_sha, remote_sha, upgradable: bool, reason: str}}。
+    返回 {name: {local_sha, remote_sha, upgradable: bool, reason: str}},
+    key 与传入 skills 的 key 一致（detect_local_skills 给的是裸目录名，前端按
+    同名索引）。
     ponytail: 故意一次查所有 ls-remote 串行 5s/个 → 100 项 ~ 8min,后续可并发。
     MVP 不并发:简单 + 限流友好 + 失败时只丢一项而不是炸全。"""
     if origins is None:
@@ -330,21 +376,22 @@ def compute_upgradable(
     # ponytail: 2026-09 P7 修复 — 进度分母只算"实际做了 ls-remote 的 skill",
     # 不算 orphan 裸名(无 origin,直接 continue,无实际工作)。否则用户看到
     # 292/292 (100%) 以为检查完毕,实际 286 个被瞬间跳过,前端进度条完全不准。
-    relevant = [
-        (n, info) for n, info in (skills or {}).items()
-        if n and "/" in n and skill_origins.get(n, {}).get("url")
-    ]
+    # ponytail: 2027-01 — 键格式不再强制 `owner/repo`:detect 给裸名、sidecar 也按
+    # 裸名存,旧 filter 要求 "/" 让 relevant 永远为空(整个可升级系统静默失效)。
+    relevant: list[tuple[str, dict]] = []
+    for n, info in (skills or {}).items():
+        if not n:
+            continue
+        _okey, origin = _find_origin(skill_origins, n, info)
+        if origin and origin.get("url"):
+            relevant.append((n, origin))
     total = len(relevant)
     # ponytail: 2026-09 — 进度上报。daemon 周期跑 / 用户点 "立即重算" 时
     # compute_upgradable 是长耗时操作,前端 banner 需要 current/total 实时反馈。
     # 这里用 try/except 包裹回调防单个 callback 抛错影响 compute 主流程。
     last_reported = 0
-    for idx, (name, info) in enumerate(relevant, 1):
-        origin = skill_origins.get(name)
-        # 总在 relevant 里的都有 origin(上面 filter 过了),但 double-check 防 race
-        if not origin or not origin.get("url"):
-            continue
-        owner, repo = name.split("/", 1)
+    for idx, (name, origin) in enumerate(relevant, 1):
+        owner, repo = _origin_repo(origin, name)
         cache = core.SKILLS_CACHE / f"{owner}__{repo}"
         if not cache.exists():
             out[name] = {
@@ -428,26 +475,31 @@ def _maybe_report(cb, idx, total, name, last_reported, current_fn):
         pass
 
 
-def upgrade_one(name: str) -> dict:
+def upgrade_one(name: str, _lock_held: bool = False) -> dict:
     """升级单个已装 skill:
-      1. 拿 install lock
+      1. 拿 install lock(调用方已持锁时传 _lock_held=True)
       2. 读 origin → fetch + reset
       3. 强制重建所有平台的 symlink
       4. 写 install_log
       5. 释放锁
-    返回 {ok, name, status, detail}。"""
-    if not name or "/" not in name:
-        return {"ok": False, "name": name, "status": "invalid", "detail": "name 必须 owner/repo"}
-    if not core.acquire_named_lock(core.INSTALL_LOCK, core.INSTALL_LOCK_STALE_S):
+    返回 {ok, name, status, detail}。
+    ponytail: 2027-01 — 接受裸 repo 名(LocalTab 传的就是 detect 的 key)与
+    `owner/repo` 两种形式;origin 用 _find_origin 解析。
+    """
+    if not name:
+        return {"ok": False, "name": name, "status": "invalid", "detail": "name 必填"}
+    if not _lock_held and not core.acquire_named_lock(
+        core.INSTALL_LOCK, core.INSTALL_LOCK_STALE_S
+    ):
         return {"ok": False, "name": name, "status": "locked", "detail": "另一个 install/upgrade 正在跑"}
     try:
         origins = _load_origins()
         skill_origins = origins.get("skills") or {}
-        origin = skill_origins.get(name)
+        _okey, origin = _find_origin(skill_origins, name)
         if not origin or not origin.get("url"):
             return {"ok": False, "name": name, "status": "no_origin",
                     "detail": "没找到 origin 记录,无法升级"}
-        owner, repo = name.split("/", 1)
+        owner, repo = _origin_repo(origin, name)
         cache = core.SKILLS_CACHE / f"{owner}__{repo}"
         if not cache.exists():
             return {"ok": False, "name": name, "status": "cache_missing",
@@ -527,7 +579,8 @@ def upgrade_one(name: str) -> dict:
             "links": link_results,
         }
     finally:
-        core.release_named_lock(core.INSTALL_LOCK)
+        if not _lock_held:
+            core.release_named_lock(core.INSTALL_LOCK)
 
 
 def upgrade_all(skills: dict, callback=None, upgradable: dict | None = None) -> dict:
@@ -572,7 +625,10 @@ def upgrade_all(skills: dict, callback=None, upgradable: dict | None = None) -> 
         )
         for i, (name, _info) in enumerate(targets, 1):
             core.write_install_status(current=i - 1, total=total, label=f"升级 {name}")
-            result = upgrade_one(name)
+            # A non-re-entrant named lock: upgrade_all already holds INSTALL_LOCK,
+            # so upgrade_one must not try to take it again (it always reported
+            # "locked" and batch upgrades silently upgraded nothing).
+            result = upgrade_one(name, _lock_held=True)
             results.append({"name": name, "ok": result.get("ok"),
                             "status": result.get("status"), "detail": result.get("detail", "")})
             if result.get("ok"):
@@ -637,7 +693,17 @@ def uninstall_skill(name: str, targets: list[str] | None = None) -> dict:
     与 symlink。撞锁返 409-like 错误让前端能给用户清晰反馈。"""
     # ponytail: 持锁 — 名字校验先做(避免无效输入占锁)
     seg = name.split("/")[-1] if "/" in name else name
-    if not seg or not all(c.isalnum() or c in "-_." for c in seg) or ".." in seg:
+    # "." would resolve skills_root / "." to the skills root itself, and
+    # shutil.rmtree would then delete EVERY installed skill. Reject any segment
+    # that is not a real name: empty, "." / "..", or containing a path separator.
+    if (
+        not seg
+        or seg in (".", "..")
+        or "/" in seg
+        or "\\" in seg
+        or not all(c.isalnum() or c in "-_." for c in seg)
+        or ".." in seg
+    ):
         raise ValueError(f"invalid skill name: {name!r}")
     if targets is not None:
         for t in targets:
