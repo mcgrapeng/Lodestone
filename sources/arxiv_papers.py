@@ -75,11 +75,21 @@ def _entry_to_repo(entry: ElementTree.Element) -> Optional[dict]:
     updated = (entry.findtext(f"{ATOM}updated") or "")[:10]
 
     # 分类标签（primary_category + category）— 去掉 arxiv 前缀
+    # ponytail: 2027-01 — arXiv 的次要分类在 Atom 的 <category term="cs.CL"/>
+    # （ATOM 命名空间）,不在 <arxiv:category>。旧代码只读 primary_category,
+    # 每篇论文只剩 1 个分类标签。
     topics: list[str] = ["arxiv", "paper"]
+    seen_cats: set[str] = set()
     for cat_el in entry.findall(f"{ARXIV_NS}primary_category"):
         pc = (cat_el.get("term") or "").strip()
-        if pc:
+        if pc and pc not in seen_cats:
+            seen_cats.add(pc)
             topics.append(pc)
+    for cat_el in entry.findall(f"{ATOM}category"):
+        term = (cat_el.get("term") or "").strip()
+        if term and term not in seen_cats:
+            seen_cats.add(term)
+            topics.append(term)
     authors = [(a.findtext(f"{ATOM}name") or "").strip()
                for a in entry.findall(f"{ATOM}author")]
     first_author = authors[0] if authors else ""

@@ -220,9 +220,13 @@ def fetch_mcp_registry(max_items: int = 60) -> list:
     while pages < MAX_PAGES:
         # The cursor is an opaque token (base64-ish, can contain + / =). Passing it
         # raw turns '+' into a space server-side and pagination silently breaks.
-        url = REGISTRY_URL + (
-            f"?cursor={urllib.parse.quote(cursor, safe='')}" if cursor else ""
-        )
+        # PAGE_SIZE must be sent explicitly: the registry defaults to 30 per page,
+        # so MAX_PAGES=16 without limit= covered only 480 rows (the constant's
+        # docstring claimed ~1600).
+        qs = [f"limit={PAGE_SIZE}"]
+        if cursor:
+            qs.append(f"cursor={urllib.parse.quote(cursor, safe='')}")
+        url = f"{REGISTRY_URL}?{'&'.join(qs)}"
         data = _http_get_json(url, timeout=30)
         if not data:
             print(
@@ -282,9 +286,10 @@ def fetch_mcp_registry(max_items: int = 60) -> list:
             out.append(repo)
 
     # sort: GitHub-backed first (more discoverable), then by updatedAt desc
+    # (bool(gh_fallback) is False for GitHub-backed rows, which sorts first).
     out.sort(
         key=lambda r: (
-            not r.get("gh_fallback", True),  # False sorts first
+            bool(r.get("gh_fallback", True)),
             -(r.get("score") or 0),
         )
     )

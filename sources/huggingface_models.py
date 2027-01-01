@@ -66,8 +66,10 @@ def fetch_huggingface_models_trending(max_items: int = 30, sort: str = "likes7d"
 
     Filters out:
       - private models (`private=True`)
-      - non-AI pipeline tags (image, audio, video are kept — they're real AI uses;
-        we only drop `other`)
+      - ids without an owner prefix
+    `pipeline_tag="other"` is kept: it often marks multi-modal models that still
+    deserve a row (the old docstring claimed "`other` is dropped" but the branch
+    was a no-op).
     """
     if sort not in VALID_SORTS:
         print(
@@ -88,10 +90,6 @@ def fetch_huggingface_models_trending(max_items: int = 30, sort: str = "likes7d"
         if not mid_id or "/" not in mid_id:
             continue
         pipeline = (m.get("pipeline_tag") or "").strip()
-        # drop pure non-AI pipelines if any sneak in
-        if pipeline in ("other", ""):
-            # keep if trendingScore is high — could be multi-modal misc
-            pass
         likes = int(m.get("likes") or 0)
         trend = int(m.get("trendingScore") or 0)
         downloads = int(m.get("downloads") or 0)

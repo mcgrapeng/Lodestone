@@ -44,6 +44,23 @@ LISTS = [
 
 _GH_REPO_LINK = re.compile(r"https?://github\.com/([A-Za-z0-9][\w.-]*)/([A-Za-z0-9][\w.-]*)")
 
+# GitHub pseudo owners that appear in links but are not repositories
+# (attachment CDN, org/user profile pages, etc.).
+_NON_REPO_OWNERS = frozenset(
+    {
+        "user-attachments",
+        "orgs",
+        "topics",
+        "collections",
+        "sponsors",
+        "marketplace",
+        "settings",
+        "notifications",
+        "login",
+        "features",
+    }
+)
+
 
 _SEEN: set[str] = set()
 
@@ -53,20 +70,40 @@ def _get_count() -> int:
 
 
 def _fetch_readme(full_name: str, ref_path: str) -> Optional[str]:
-    try:
-        r = subprocess.run(
-            ["gh", "api", f"repos/{full_name}/contents/{ref_path}"],
-            capture_output=True, text=True, timeout=30,
-        )
+    """Fetch a list's README.
+
+    ponytail: 2027-01 — try the common filename variants: several lists ship
+    `readme.md` (lowercase) so a hardcoded README.md 404s. A failure is now
+    reported to stderr instead of silently contributing nothing.
+    """
+    stem, _, ext = ref_path.rpartition(".")
+    candidates = [ref_path]
+    if stem:
+        for alt in ("README", "readme", "Readme"):
+            cand = f"{alt}.{ext}"
+            if cand not in candidates:
+                candidates.append(cand)
+    for cand in candidates:
+        try:
+            r = subprocess.run(
+                ["gh", "api", f"repos/{full_name}/contents/{cand}"],
+                capture_output=True, text=True, timeout=30,
+            )
+        except Exception as e:
+            print(f"  [warn] awesome: {full_name}/{cand} fetch error: {e}", file=sys.stderr)
+            continue
         if r.returncode != 0:
-            return None
-        data = json.loads(r.stdout)
-        b64 = data.get("content", "")
+            continue
+        try:
+            data = json.loads(r.stdout)
+        except ValueError:
+            continue
+        b64 = data.get("content") or ""
         if not b64:
-            return None
+            continue
         return base64.b64decode(b64).decode("utf-8", errors="replace")
-    except Exception:
-        return None
+    print(f"  [warn] awesome: {full_name} has no readable README (tried {candidates})", file=sys.stderr)
+    return None
 
 
 def _extract_github_links(md: str) -> set[tuple[str, str]]:
@@ -76,6 +113,11 @@ def _extract_github_links(md: str) -> set[tuple[str, str]]:
         if owner.endswith((".com", ".io", ".git")) or repo.endswith(".git"):
             continue
         if repo in {"issues", "pulls", "discussions", "wiki", "settings"}:
+            continue
+        # ponytail: 2027-01 — GitHub attachments live at github.com/user-attachments/assets/…
+        # and similar user-namespace pseudo repos; every hit costs a gh api call
+        # and can never be a real repo.
+        if owner.lower() in _NON_REPO_OWNERS:
             continue
         out.add((owner, repo))
     return out

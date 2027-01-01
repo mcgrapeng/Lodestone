@@ -2,6 +2,7 @@
 """radar_pkg.crawl — 爬取编排(分类/5k/新星/trending → 过滤 → 翻译 → 入库)。"""
 
 import datetime
+import itertools
 import json
 import os
 import subprocess
@@ -729,7 +730,9 @@ def _crawl_inner(with_llm: bool = False):
                 try:
                     from sources.awesome_lists import crawl as _awesome_lists_crawl
 
-                    repos = list(_awesome_lists_crawl())[:30]
+                    # islice stops the generator at 30 items — list(...)[:30]
+                    # drained every remaining link (and its gh api call) first.
+                    repos = list(itertools.islice(_awesome_lists_crawl(), 30))
                 except Exception as e:
                     print(f"  [warn] awesome_lists fetcher failed: {e}", file=sys.stderr)
                     repos = []
@@ -739,7 +742,7 @@ def _crawl_inner(with_llm: bool = False):
                 try:
                     from sources.hackernews_ai import crawl as _hackernews_ai_crawl
 
-                    repos = list(_hackernews_ai_crawl(max_stories=100))[:30]
+                    repos = list(itertools.islice(_hackernews_ai_crawl(max_stories=100), 30))
                 except Exception as e:
                     print(f"  [warn] hackernews_ai fetcher failed: {e}", file=sys.stderr)
                     repos = []
@@ -985,7 +988,12 @@ def _crawl_inner(with_llm: bool = False):
         if ukey in seen:
             continue
         seen.add(ukey)
-        r["is_ai_relevant"] = is_ai_relevant(r)
+        # Sources that already know their rows are AI (arXiv cs.AI/CL/LG,
+        # HF trending, the MCP registry) stamp is_ai_relevant=True. Re-running the
+        # generic filter over them dropped 2/3 of arXiv papers, whose topic list
+        # carries the official arxiv category ("cs.CL") but no GitHub AI token.
+        if not r.get("is_ai_relevant"):
+            r["is_ai_relevant"] = is_ai_relevant(r)
         if r["name"].lower() in _trending_names:
             r["trending"] = True
         deduped.append(r)

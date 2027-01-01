@@ -77,13 +77,30 @@ def send(repos: list[dict], *, limit: int = MAX_ITEMS) -> dict:
         try:
             import apprise  # optional dependency
         except ImportError:
-            pass
+            # Only the Apprise URLs are configured but the SDK is missing — say so
+            # instead of falling through to "neither ... is set" (the URLs ARE set).
+            if not os.environ.get(WEBHOOK_ENV, "").strip():
+                return {
+                    "ok": False,
+                    "channel": "apprise",
+                    "detail": (
+                        f"{NOTIFY_URLS_ENV} is set but the optional 'apprise' package "
+                        "is not installed — run `pip install apprise`"
+                    ),
+                    "items": 0,
+                }
         else:
             try:
                 ap = apprise.Apprise()
                 for u in urls:
                     ap.add(u)
-                ok = bool(ap.notify(body=body, title=title))
+                # apprise <1.10 notify() has no timeout argument (passing it would
+                # TypeError); only newer releases accept it. Try with the bound,
+                # fall back to the old signature.
+                try:
+                    ok = bool(ap.notify(body=body, title=title, timeout=15))
+                except TypeError:
+                    ok = bool(ap.notify(body=body, title=title))
                 return {
                     "ok": ok,
                     "channel": "apprise",
@@ -97,7 +114,7 @@ def send(repos: list[dict], *, limit: int = MAX_ITEMS) -> dict:
         return {
             "ok": False,
             "channel": "none",
-            "detail": f"neither {NOTIFY_URLS_ENV} nor {WEBHOOK_ENV} is set",
+            "detail": f"{NOTIFY_URLS_ENV} produced no usable channel and {WEBHOOK_ENV} is not set",
             "items": 0,
         }
     try:
