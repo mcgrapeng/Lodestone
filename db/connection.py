@@ -59,11 +59,11 @@ def connect(**overrides):
     """Open a pg8000 connection. Caller is responsible for closing."""
     d = _dsn(**overrides)
     return pg.connect(
-        host=d["host"],
-        port=d["port"],
-        user=d["user"],
-        password=d["password"],
-        database=d["database"],
+        host=str(d["host"]),
+        port=int(d["port"]),
+        user=str(d["user"]),
+        password=str(d["password"]),
+        database=str(d["database"]),
     )
 
 
@@ -78,10 +78,10 @@ def ensure_database(admin_db="postgres", **overrides):
     conn_overrides = {k: v for k, v in overrides.items() if k != "database"}
     d = _dsn(database=admin_db, **conn_overrides)
     conn = pg.connect(
-        host=d["host"],
-        port=d["port"],
-        user=d["user"],
-        password=d["password"],
+        host=str(d["host"]),
+        port=int(d["port"]),
+        user=str(d["user"]),
+        password=str(d["password"]),
         database=admin_db,
     )
     try:

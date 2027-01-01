@@ -1032,7 +1032,6 @@ def is_ai_relevant(repo):
     # Gate 2: 通用工具 topic 黑名单. 一票命中即拒 (除白名单外).
     if topics and any(t in NON_AI_TOPIC_BLOCKLIST for t in topics):
         return False
-    blob_topics = " ".join(topics)
     # ponytail: 2026-09 P3 修复 — 词边界匹配替代子串匹配。AI_TOPIC_HARD 是硬编码
     # 短 token,未来若加 "ai" / "ml" 这类 2 字母串,旧的子串匹配会误命中任何含
     # "ai" 子串的 topic("available", "tailwind"...)。改用整词包含;topics 数组已
@@ -1146,10 +1145,15 @@ def atomic_json_write(path, payload) -> None:
 # 锁文件 = 指向 PID file 的硬链,holder 进程死后 OS 自动清理。
 def _pid_alive(pid: int) -> bool:
     import os as _os
-    if pid <= 0: return False
-    try: _os.kill(pid, 0); return True
-    except ProcessLookupError: return False
-    except PermissionError: return True  # 进程存在但无权限,算活
+    if pid <= 0:
+        return False
+    try:
+        _os.kill(pid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True  # 进程存在但无权限,算活
 
 
 def _parse_pid_from_lock(lock_path) -> int:
@@ -1172,7 +1176,8 @@ def acquire_named_lock(lock_path, stale_s: int) -> bool:
     stale 检测同时清理死 PID 子锁文件(防止锁泄漏)。
     ponytail: 锁文件内容写 PID — link(2) 复用 inode 后文件名虽不直接带 pid,
     但 read_text() 仍能解析。release 时按文件名后缀 OR 内容 PID 都兼容。"""
-    import os as _os, time as _t
+    import os as _os
+    import time as _t
     pid = _os.getpid()
     pidfile = lock_path.with_name(f"{lock_path.name}.{pid}")
     # ponytail: 先清理任何 stale 的子锁文件(死 PID 或超时),为 link(2) 扫清场地。

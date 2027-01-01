@@ -332,8 +332,7 @@ def test_uninstall_cleans_all_platforms():
 
 
 if __name__ == "__main__":
-    import inspect
-
+    
     mod = sys.modules[__name__]
     failed = 0
     for name, fn in sorted(vars(mod).items()):

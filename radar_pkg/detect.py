@@ -1,7 +1,6 @@
 # -*- coding: utf-8 -*-
 """radar_pkg.detect — 本机能力扫描(平台表 + detect_local_skills + CLI 探测)。"""
 import json
-import re
 import subprocess
 import sys
 import threading
@@ -14,7 +13,6 @@ from radar_pkg.gh import _gh_repo_meta
 from radar_pkg.match import (
     _load_repo_index,
     _owner_repo_from_link_target,
-    invalidate_repo_index,
 )
 
 _SKILL_PLATFORM_PATHS: dict[str, str] = {

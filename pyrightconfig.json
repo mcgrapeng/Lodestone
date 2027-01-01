@@ -1,6 +1,7 @@
 {
   "include": [
     "radar.py",
+    "radar_pkg",
     "db",
     "scrapers",
     "sources",
@@ -17,8 +18,6 @@
   "reportOptionalOperand": "none",
   "reportOptionalIterable": "none",
   "reportOptionalMemberAccess": "none",
-  "reportOptionalContains": "none",
-  "reportOptionalNotIterable": "none",
   "reportAttributeAccessIssue": "warning",
   "pythonVersion": "3.10",
   "stubPath": ""

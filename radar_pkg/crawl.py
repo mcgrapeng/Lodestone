@@ -9,7 +9,6 @@ import sys
 import time
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
-from pathlib import Path
 
 from radar_pkg import core
 from radar_pkg.progress import phase, bar, eta, log, done
@@ -33,8 +32,6 @@ from radar_pkg.core import (
 from radar_pkg.detect import detect_local_skills
 from radar_pkg.gh import fetch_github_trending, gh_fetch_repo, gh_search, _search_pace
 from radar_pkg.match import (
-    _annotate_local_installed,
-    _build_plugin_segs,
     _installed_segments,
 )
 from radar_pkg.readme import fetch_and_cache_readmes
@@ -312,7 +309,7 @@ def summarize_repos(force: bool = False) -> dict:
     Returns: {ok, analyzed, skipped, source, duration_s, error?}
     """
     import db
-    from radar_pkg.llm_analyze import detect_provider, _provider_model
+    from radar_pkg.llm_analyze import _provider_model
 
     if not acquire_summarize_lock():
         return {"ok": False, "error": "summarize already running"}
@@ -418,7 +415,8 @@ def summarize_repos(force: bool = False) -> dict:
                 )
             except Exception:
                 pass
-        import atexit as _atexit, signal as _signal
+        import atexit as _atexit
+        import signal as _signal
         _atexit.register(_cleanup_running_state)
         def _handler(signum, frame):
             _cleanup_running_state()

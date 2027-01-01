@@ -15,6 +15,7 @@ Usage:
   python3 scripts/render_preview.py
 """
 from __future__ import annotations
+import base64
 import datetime as _dt
 import re
 from pathlib import Path
@@ -153,7 +154,6 @@ MANUAL_MD = (DOCS / "docs" / "zh" / "使用手册.md").read_text()
 # Logo SVG for inline embedding
 LOGO_SVG = (DOCS / "docs" / "logo.svg").read_text()
 # data: URL so the logo inlines cleanly into the single-file HTML
-import base64
 LOGO_DATA_URI = (
     "data:image/svg+xml;base64," + base64.b64encode(LOGO_SVG.encode("utf-8")).decode("ascii")
 )

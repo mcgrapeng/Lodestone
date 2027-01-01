@@ -3,7 +3,6 @@
 只消费 detect 输出的 dict,不 import detect(依赖无环规约)。"""
 import json
 import re
-import threading
 import time
 from pathlib import Path
 

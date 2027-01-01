@@ -5,7 +5,6 @@ ponytail: 2026-09 FU-marquee — /api/data 必须返带 6 条 sources(name/label
 huggingface/mcp/arxiv/awesome_lists/hackernews_ai/github)。
 """
 import json
-import os
 import subprocess
 import sys
 import unittest

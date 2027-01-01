@@ -8,7 +8,6 @@ import subprocess
 from pathlib import Path
 
 from radar_pkg import core, detect
-from radar_pkg.core import _repo_slug_from_url
 from radar_pkg.detect import (
     _DEFAULT_INSTALL_TARGETS,
     SUPPORTED_CLIS,
@@ -405,12 +404,16 @@ def compute_upgradable(
         last_reported = idx
     # ponytail: 最后 100% 进度上报(分母若为 0,所有 skill 都无 origin,直接报 0/0)
     if progress_callback and total > 0:
-        try: progress_callback(total, total, "")
-        except Exception: pass
+        try:
+            progress_callback(total, total, "")
+        except Exception:
+            pass
     elif progress_callback:
         # 无可检查的 skill — banner 不显示进度条,但仍通知 computing=false
-        try: progress_callback(0, 0, "")
-        except Exception: pass
+        try:
+            progress_callback(0, 0, "")
+        except Exception:
+            pass
     return out
 
 

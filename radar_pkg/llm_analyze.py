@@ -46,6 +46,7 @@
 
 from __future__ import annotations
 
+import hashlib as _hashlib
 import json
 import os
 import re
@@ -75,7 +76,6 @@ LLM_RETRY_DELAYS = (5, 10, 20)   # seconds; 429 / connection failures only
 # ponytail: 2026-12 — cache entries are only valid for the prompt/rubric that
 # produced them. Bump-proof: derived from the rubric weight table, so editing
 # weights or the prompt structure invalidates stale scores automatically.
-import hashlib as _hashlib
 PROMPT_VERSION = "p2-" + _hashlib.sha256(
     (_rubric.weight_table_text() + "|" + "|".join(_rubric.TYPES)).encode()
 ).hexdigest()[:10]

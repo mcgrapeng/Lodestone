@@ -7,7 +7,6 @@ ponytail: 2026-09 FU-3.1 — uninstall_skill 真正按 CLI 区分,只卸指定 C
 """
 import json
 import os
-import subprocess
 import sys
 import tempfile
 import unittest

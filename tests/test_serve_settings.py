@@ -20,7 +20,6 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 # urllib calls. Also pushed into the subprocess env below.
 os.environ.setdefault("no_proxy", "*")
 
-from radar_pkg import core
 
 
 def _free_port() -> int:

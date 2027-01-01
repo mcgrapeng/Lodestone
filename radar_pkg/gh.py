@@ -5,6 +5,7 @@ import re
 import subprocess
 import sys
 import time
+import urllib.parse
 import urllib.request
 
 from radar_pkg import core
@@ -107,7 +108,7 @@ def _parse_github_search_html(html: str) -> list:
         r'<a[^>]+href="/([\w.-]+)/([\w.-]+)"[^>]*data-view-component[^>]*>([^<]+)</a>',
         html,
     ):
-        owner, repo, name_text = m.group(1), m.group(2), m.group(3).strip()
+        owner, repo = m.group(1), m.group(2)
         if not owner or not repo or owner in ("login", "logout", "settings", "notifications"):
             continue
         if repo in ("issues", "pulls", "actions", "projects", "wiki", "security"):

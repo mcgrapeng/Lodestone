@@ -146,7 +146,7 @@ def test_llm_status_openai_empty_key_not_configured():
         assert status == 200, body
         assert body["configured"] is False, body
         assert body["provider"] == "openai", body
-        print(f"  openai-empty: configured=False despite provider=openai")
+        print("  openai-empty: configured=False despite provider=openai")
     finally:
         proc.terminate()
         try:
@@ -165,7 +165,7 @@ def test_llm_summarize_rejects_unconfigured():
         status, body = _post(f"http://127.0.0.1:{port}/api/llm/summarize", {})
         assert status == 400, (status, body)
         assert "no LLM provider configured" in body.get("error", ""), body
-        print(f"  unconfigured POST: 400 with msg")
+        print("  unconfigured POST: 400 with msg")
     finally:
         proc.terminate()
         try:
@@ -214,7 +214,7 @@ def test_llm_summarize_ollama_spawns():
         status_data = json.loads(core.LLM_STATUS_PATH.read_text())
         assert status_data["provider"] == "ollama", status_data
         assert status_data["analyzed"] == 0, status_data
-        print(f"  ollama POST: 200 → spawned subprocess → lock released → status written")
+        print("  ollama POST: 200 → spawned subprocess → lock released → status written")
     finally:
         proc.terminate()
         try:

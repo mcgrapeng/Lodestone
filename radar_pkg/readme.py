@@ -101,8 +101,15 @@ def fetch_and_cache_readmes(repos: list, max_workers: int = 6) -> int:
 
     # ponytail: 2026-09 — README 阶段发 bar (每完成 N 条打一次)。 之前全程无声,
     # 前端 /api/crawl/progress 拿到 stale 的上一阶段 100%,用户以为卡住。
+    def bar(*_a, **_k):  # no-op fallback if progress can't be imported
+        pass
+
+    def _done(*_a, **_k):
+        pass
+
     try:
-        from radar_pkg.progress import bar, done as _done
+        from radar_pkg.progress import bar as _bar, done as _done_impl
+        bar, _done = _bar, _done_impl
         _have_bar = True
     except Exception:
         _have_bar = False

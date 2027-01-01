@@ -60,7 +60,7 @@ async def _async_scrape(url: str, timeout: int = 60) -> dict:
             cmd = [
                 "curl", "-q", "-sS", "--max-time", str(timeout),
                 "-A", ua,
-                "-H", f"X-Return-Format: html",
+                "-H", "X-Return-Format: html",
                 "-H", f"X-Timeout: {timeout}",
             ]
             if key:

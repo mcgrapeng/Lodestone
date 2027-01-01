@@ -3,7 +3,6 @@ Uses a tmp dir for SETTINGS_PATH so it doesn't touch real data/settings.json."""
 
 import sys
 import os
-import json
 import tempfile
 from pathlib import Path
 
