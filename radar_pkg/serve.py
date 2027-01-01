@@ -524,22 +524,28 @@ def serve(port=8765):
             origin = (self.headers.get("Origin") or "").strip().lower()
             if not origin:
                 return False
-            # ponytail: 2026-12 — compare exact (scheme, host) instead of a raw
-            # string prefix: prefix matching accepted http://localhost.evil.com.
-            allowed = {
-                "http://localhost",
-                "http://127.0.0.1",
-                "http://[::1]",
-                "https://localhost",
-                "https://127.0.0.1",
-                "https://[::1]",
-            }
+            # ponytail: 2026-12 — compare exact (scheme, host, port) instead of a
+            # raw string prefix: prefix matching accepted http://localhost.evil.com.
+            # Browsers send the full origin INCLUDING port (http://127.0.0.1:8765),
+            # so loopback hosts are matched by hostname with any port — that's the
+            # same machine, and this server's own port is not known up front.
             extra = os.environ.get("RADAR_ALLOWED_ORIGINS", "")
-            if extra:
-                allowed |= {o.strip().lower().rstrip("/") for o in extra.split(",") if o.strip()}
+            allowed = (
+                {o.strip().lower().rstrip("/") for o in extra.split(",") if o.strip()}
+                if extra
+                else set()
+            )
             u = urllib.parse.urlparse(origin)
             if not u.scheme or not u.netloc:
                 return True
+            # Same-origin: the Origin must match the Host we are actually serving
+            # on (covers reverse proxies and non-loopback LAN addresses).
+            host_header = (self.headers.get("Host") or "").strip().lower()
+            if host_header and u.netloc.lower() == host_header:
+                return False
+            hostname = (u.hostname or "").lower()
+            if u.scheme in ("http", "https") and hostname in ("localhost", "127.0.0.1", "::1"):
+                return False
             return f"{u.scheme}://{u.netloc}" not in allowed
 
         def _json(self, data, status=200, etag=False):

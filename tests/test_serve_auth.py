@@ -119,6 +119,22 @@ def _post_raw(port: int, path: str, body: bytes) -> int:
         return e.code
 
 
+def _post(port: int, path: str, body: bytes, origin: str = "") -> int:
+    req = urllib.request.Request(
+        f"http://127.0.0.1:{port}{path}",
+        data=body,
+        method="POST",
+        headers={"Content-Type": "application/json"},
+    )
+    if origin:
+        req.add_header("Origin", origin)
+    try:
+        with urllib.request.urlopen(req, timeout=5) as r:
+            return r.status
+    except urllib.error.HTTPError as e:
+        return e.code
+
+
 def test_malformed_json_body_is_400_not_500():
     """A truncated / non-object JSON body is a client error on every POST route."""
     port = _free_port()
@@ -128,6 +144,30 @@ def test_malformed_json_body_is_400_not_500():
         assert _post_raw(port, "/api/settings", b"{not json") == 400
         assert _post_raw(port, "/api/settings", b"[1,2]") == 400
         assert _post_raw(port, "/api/install", b"{") == 400
+    finally:
+        p.terminate()
+        try:
+            p.wait(timeout=3)
+        except Exception:
+            p.kill()
+
+
+def test_loopback_origin_with_port_is_allowed():
+    """Browsers send Origin with the port (http://127.0.0.1:8765); POSTs from
+    the app's own page must not be rejected as forbidden origin."""
+    port = _free_port()
+    p = _spawn({}, port)
+    try:
+        assert _wait_port(port), "serve did not bind"
+        for origin in (
+            f"http://127.0.0.1:{port}",
+            f"http://localhost:{port}",
+            f"http://[::1]:{port}",
+        ):
+            assert _post(port, "/api/settings", b"{not json", origin) == 400, origin
+        # a lookalike host still gets 403
+        assert _post(port, "/api/settings", b"{}", "http://localhost.evil.com") == 403
+        assert _post(port, "/api/settings", b"{}", "https://evil.example") == 403
     finally:
         p.terminate()
         try:
