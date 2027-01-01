@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="Lodestone">
   <title>Lodestone</title>
   <rect width="64" height="64" rx="14" fill="#0B0E13"/>
-  <path fill="#F4F6FB" fill-rule="evenodd" d="M32.0 12.5 L51.5 32.0 L32.0 51.5 L12.5 32.0 Z M32.0 12.5 L34.2 32.0 L32.0 51.5 L29.8 32.0 Z"/>
-  <path fill="#00D4F0" d="M32.0 22.2 L34.6 32.0 L32.0 41.8 L29.4 32.0 Z"/>
+  <path fill="#F4F6FB" d="M10.9 7.7 L56.3 53.1 L50.2 30.4 Z"/>
+  <path fill="#00D4F0" d="M7.7 10.9 L53.1 56.3 L30.4 50.2 Z"/>
 </svg>

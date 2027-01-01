@@ -52,7 +52,7 @@ export function Header({
       <div className="h-px bg-gradient-to-r from-transparent via-primary/30 to-transparent" />
       <div className="mx-auto flex max-w-7xl items-center gap-4 px-6 py-3">
         <div className="flex items-center gap-2.5">
-          {/* ponytail: 2026-12 — brand mark: split stone with the compass needle
+          {/* ponytail: 2026-12 — brand mark: split compass needle
               (same geometry as frontend/public/favicon.svg), inlined so it
               inherits currentColor + the accent cyan instead of a stock icon. */}
           <div
@@ -60,12 +60,8 @@ export function Header({
             aria-hidden="true"
           >
             <svg viewBox="0 0 64 64" className="h-5 w-5" fill="none">
-              <path
-                fill="currentColor"
-                fillRule="evenodd"
-                d="M32 12.5 L51.5 32 L32 51.5 L12.5 32 Z M32 12.5 L36.4 32 L32 51.5 L27.6 32 Z"
-              />
-              <path fill="#00D4F0" d="M32 22.25 L34.57 32 L32 41.75 L29.43 32 Z" />
+              <path fill="currentColor" d="M10.9 7.7 L56.3 53.1 L50.2 30.4 Z" />
+              <path fill="#00D4F0" d="M7.7 10.9 L53.1 56.3 L30.4 50.2 Z" />
             </svg>
           </div>
           <div className="leading-tight">
