@@ -673,9 +673,13 @@ def serve(port=8765):
         def _serve_static(self):
             root = (ROOT / "frontend" / "dist").resolve()
             if not (root / "index.html").is_file():
+                # http.server writes the message into the status line as latin-1;
+                # an em dash there raises UnicodeEncodeError and drops the
+                # connection. Keep the status reason ASCII, explain in the body.
                 self.send_error(
                     503,
-                    "frontend/dist not built — run `cd frontend && npm install && npm run build`",
+                    "frontend/dist not built",
+                    "run `cd frontend && npm install && npm run build` and reload",
                 )
                 return
             path = urllib.parse.urlparse(self.path).path
