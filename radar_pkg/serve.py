@@ -645,7 +645,14 @@ def serve(port=8765):
                 return True  # serve() refuses to start in this state; belt and braces
             header = (self.headers.get("Authorization") or "").strip()
             import hmac as _hmac
-            return not _hmac.compare_digest(header, f"Bearer {token}")
+
+            # compare_digest raises TypeError on str with non-ASCII characters;
+            # a request carrying e.g. "Bearer 中文" would turn every /api call
+            # into a 500. Compare UTF-8 bytes instead.
+            return not _hmac.compare_digest(
+                header.encode("utf-8", "surrogateescape"),
+                f"Bearer {token}".encode("utf-8", "surrogateescape"),
+            )
 
         def _origin_forbidden(self) -> bool:
             origin = (self.headers.get("Origin") or "").strip().lower()

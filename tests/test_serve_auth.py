@@ -91,6 +91,33 @@ def test_non_loopback_requires_bearer_on_api():
             p.kill()
 
 
+def test_non_ascii_bearer_token_is_401_not_500():
+    """hmac.compare_digest raises TypeError on non-ASCII str → every /api call 500.
+
+    urllib re-encodes header values as latin-1, so send raw UTF-8 bytes over a
+    socket the way curl does.
+    """
+    port = _free_port()
+    p = _spawn({"RADAR_HOST": "0.0.0.0", "RADAR_TOKEN": "s3cret"}, port)
+    try:
+        assert _wait_port(port), "serve did not bind"
+        with socket.create_connection(("127.0.0.1", port), timeout=5) as s:
+            s.sendall(
+                b"GET /api/health HTTP/1.1\r\nHost: 127.0.0.1\r\n"
+                b"Authorization: Bearer " + "中文".encode() + b"\r\n"
+                b"Connection: close\r\n\r\n"
+            )
+            head = s.recv(200).split(b"\r\n", 1)[0]
+        assert b" 401 " in head, head
+        assert _get(port, "/api/health", token="s3cret") == 200
+    finally:
+        p.terminate()
+        try:
+            p.wait(timeout=3)
+        except Exception:
+            p.kill()
+
+
 def test_loopback_stays_open():
     port = _free_port()
     p = _spawn({}, port)
