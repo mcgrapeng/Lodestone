@@ -505,12 +505,23 @@ def serve(port=8765):
       POST /api/crawl   → spawn `radar.py crawl` in background
       POST /api/install → clone+symlink a skill
     """
-    socketserver.ThreadingTCPServer.allow_reuse_address = True
+    # Subclass instead of patching socketserver.ThreadingTCPServer globally:
+    # the old class-attribute assignment leaked into every other server in the
+    # process (including tests that spin up their own ThreadingTCPServer).
+    class _Server(socketserver.ThreadingTCPServer):
+        allow_reuse_address = True
+        daemon_threads = True
+        request_queue_size = 64
 
     class Handler(http.server.BaseHTTPRequestHandler):
         # Hide the Python/BaseHTTPRequestHandler banner from `Server:`.
         server_version = "Lodestone"
         sys_version = ""
+        # HTTP/1.1 enables keep-alive; every response below sets an explicit
+        # Content-Length (or is 204/304) so the connection can be reused.
+        protocol_version = "HTTP/1.1"
+        # Idle keep-alive connections must not pin a worker thread forever.
+        timeout = 30
 
         # Every response gets these; HTML responses additionally get a CSP.
         _BASE_HEADERS = (
@@ -529,6 +540,17 @@ def serve(port=8765):
         def version_string(self) -> str:
             return self.server_version
 
+        # True once this request's status line/headers have started going out.
+        # Used by the catch-all in handle_one_request: once headers are on the
+        # wire a 500 cannot be appended, the connection must just close.
+        _response_started = False
+        _status_code = 0
+
+        def send_response_only(self, code, message=None):
+            self._response_started = True
+            self._status_code = code
+            super().send_response_only(code, message)
+
         def send_response(self, code, message=None):
             # One Handler instance serves every request on a keep-alive connect-
             # ion, so per-response flags must be reset here.
@@ -545,10 +567,24 @@ def serve(port=8765):
                 self.send_header(name, value)
             if self._HTML_RESPONSE:
                 self.send_header("Content-Security-Policy", self._CSP)
+            # A POST answered before its body was drained (401/403/404/405) must
+            # not leave bytes in the socket for HTTP/1.1 keep-alive; say so.
+            if not self._body_consumed and self._has_request_body():
+                self.close_connection = True
+                self.send_header("Connection", "close")
             super().end_headers()
 
+        def _has_request_body(self) -> bool:
+            try:
+                return int(self.headers.get("Content-Length", 0)) > 0
+            except (TypeError, ValueError):
+                return True
+
         def log_message(self, format, *args):
-            sys.stderr.write(f"  [{self.command}] {self.path}\n")
+            # BaseHTTPRequestHandler calls this for parse errors too, where
+            # self.command may not be set yet.
+            cmd = getattr(self, "command", "-")
+            sys.stderr.write(f"  [{cmd}] {self.path}\n")
 
         def _write(self, body: bytes) -> None:
             """Write a response body unless this is a HEAD request."""
@@ -560,10 +596,37 @@ def serve(port=8765):
         def do_HEAD(self):
             self.do_GET()
 
+        def handle_one_request(self):
+            """stdlib dispatch + a catch-all: an unexpected error inside a route
+            must still produce a 500 JSON response instead of a dropped socket."""
+            self._response_started = False
+            self._body_consumed = False
+            try:
+                super().handle_one_request()
+            except (BrokenPipeError, ConnectionResetError):
+                self.close_connection = True
+            except Exception as e:  # noqa: BLE001 — last-resort guard
+                print(f"  [error] {self.command} {self.path}: {e!r}", file=sys.stderr)
+                self.close_connection = True
+                if not self._response_started:
+                    # Nothing has gone out yet, so a proper 500 still fits.
+                    try:
+                        self._json({"ok": False, "error": "internal server error"}, status=500)
+                    except Exception:
+                        pass
+            # A body that was never drained would be read as the next request
+            # line on a keep-alive connection; drop the connection instead.
+            if not self._body_consumed:
+                try:
+                    if int(self.headers.get("Content-Length", 0)) > 0:
+                        self.close_connection = True
+                except (TypeError, ValueError):
+                    self.close_connection = True
+
         def do_OPTIONS(self):
+            # 204 carries no body; RFC 7230 §3.3.2 forbids Content-Length here.
             self.send_response(204)
             self.send_header("Allow", "GET, HEAD, POST, OPTIONS")
-            self.send_header("Content-Length", "0")
             self.end_headers()
 
         # ponytail: security — this server can clone repos into your skills dirs.
@@ -623,7 +686,6 @@ def serve(port=8765):
                 if (self.headers.get("If-None-Match") or "").strip() == tag:
                     self.send_response(304)
                     self.send_header("ETag", tag)
-                    self.send_header("Content-Length", "0")
                     self.end_headers()
                     return
             self.send_response(status)
@@ -639,6 +701,12 @@ def serve(port=8765):
         # make the handler allocate unbounded memory. 1 MiB is far above any
         # real /api/* payload (save_summary_batch is the largest).
         _MAX_BODY = 1 << 20
+        # Set once _read_body() has drained Content-Length bytes. A handler that
+        # answers before reading the body (401/403/404/405 on a POST) must close
+        # the connection instead: with HTTP/1.1 keep-alive the unread body would
+        # be parsed as the next request line and the client would desync (it
+        # showed up as a bogus 501 Unsupported method).
+        _body_consumed = False
 
         def _read_body(self):
             try:
@@ -646,11 +714,17 @@ def serve(port=8765):
             except (TypeError, ValueError):
                 raise _BadRequest("invalid Content-Length")
             if not length:
+                self._body_consumed = True
                 return {}
             if length < 0 or length > self._MAX_BODY:
                 raise _BadRequest(f"request body too large (max {self._MAX_BODY} bytes)")
             try:
-                body = json.loads(self.rfile.read(length).decode("utf-8"))
+                raw = self.rfile.read(length)
+            except Exception:
+                raw = b""
+            self._body_consumed = True
+            try:
+                body = json.loads(raw.decode("utf-8"))
             except (UnicodeDecodeError, json.JSONDecodeError) as e:
                 raise _BadRequest(f"invalid JSON body: {e}")
             if not isinstance(body, dict):
@@ -696,8 +770,12 @@ def serve(port=8765):
                 self.send_response(200)
                 self.send_header("Content-Type", self._STATIC_TYPES.get(f.suffix, "application/octet-stream"))
                 self.send_header("Content-Length", str(len(body)))
-                # ponytail: 文件名带 hash → 内容变名字变，可放心长缓存
-                self.send_header("Cache-Control", "public, max-age=86400")
+                # Vite emits content-hashed filenames under /assets (index-<hash>.js),
+                # so those are immutable; unhashed root icons must revalidate hourly.
+                if path.startswith("/assets/"):
+                    self.send_header("Cache-Control", "public, max-age=31536000, immutable")
+                else:
+                    self.send_header("Cache-Control", "public, max-age=3600")
                 self.end_headers()
                 self._write(body)
                 return
@@ -719,14 +797,15 @@ def serve(port=8765):
             self._write(body)
 
         def do_GET(self):
+            _path_only = urllib.parse.urlparse(self.path).path
             # ponytail: 2026-12 — feed endpoints sit outside /api so any RSS
             # reader can subscribe without the bearer token story. Data is the
             # same public snapshot the dashboard shows.
-            if self.path.split("?")[0] in ("/feed.xml", "/feed.json"):
+            if _path_only in ("/feed.xml", "/feed.json"):
                 from radar_pkg import feed as _feed
 
                 repos, ts = _feed_repos(limit=40)
-                if self.path.startswith("/feed.xml"):
+                if _path_only == "/feed.xml":
                     body = _feed.atom_xml(repos, updated=ts).encode("utf-8")
                     self._send_body(body, "application/atom+xml; charset=utf-8")
                 else:
@@ -735,22 +814,22 @@ def serve(port=8765):
                     ).encode("utf-8")
                     self._send_body(body, "application/feed+json; charset=utf-8")
                 return
-            if self.path.startswith("/api/") and self._auth_forbidden():
+            if _path_only.startswith("/api/") and self._auth_forbidden():
                 self._json({"ok": False, "error": "unauthorized: bearer token required"}, status=401)
                 return
-            # ponytail: 2027-01 — match routes on the path without the query string.
-            # `self.path == "/api/data"` never matched `/api/data?sort=velocity`,
-            # which made the server-side velocity sort dead code.
-            _path_only = urllib.parse.urlparse(self.path).path
+            # Routes match on the path only; `self.path` still carries the
+            # query string (parsed where a handler needs it).
             # ponytail: 2026-09 — /api/health 给 /yz:ai skill 用于探测 serve 存活。
             # 返回 {ok, port, pid, uptime_seconds} — skill 据此决定是否要 /api/restart 杀旧进程。
             # ponytail: 2026-09 — 提前 import core。下方 /api/install/status 等新端点
             # 用 core.read_install_status()。原本只有 /api/llm/status 内嵌 `from radar_pkg
             # import core`,在那个 if 分支之后才执行 — 触发 UnboundLocalError。
             from radar_pkg import core as _core_get
-            if self.path == "/api/health":
+            if _path_only == "/api/health":
+                from radar_pkg import __version__
                 self._json({
                     "ok": True,
+                    "version": __version__,
                     "port": _listening_port(self.server),
                     "pid": os.getpid(),
                     "uptime_seconds": round(time.time() - _SERVE_STARTED_AT, 1),
@@ -758,7 +837,7 @@ def serve(port=8765):
                 })
                 return
             # ponytail: settings UI 持久化层。无文件返 null + updated_at。
-            if self.path == "/api/settings":
+            if _path_only == "/api/settings":
                 from radar_pkg import settings as _settings
                 loaded = _settings.load()
                 self._json({
@@ -768,7 +847,7 @@ def serve(port=8765):
                 return
             # ponytail: 2026-09 P3 — /api/llm/status 给前端 Settings 抽屉看
             # 「模型配了没 + 上次生成于何时」。前端轮询此端点显示进度 / 上次结果。
-            if self.path == "/api/llm/status":
+            if _path_only == "/api/llm/status":
                 from radar_pkg import core, settings as _settings
                 status = {}
                 if core.LLM_STATUS_PATH.exists():
@@ -821,10 +900,10 @@ def serve(port=8765):
             # 不在时返 last_done_at 让前端知道上次成功于何时。
             # ponytail: 2026-09 — /api/install/status 给本机 tab UpgradeProgressBanner。
             # 镜像 /api/llm/status 极简结构(running/current/total/label/started_at/finished_at)。
-            if self.path == "/api/install/status":
+            if _path_only == "/api/install/status":
                 self._json(_core_get.read_install_status())
                 return
-            if self.path == "/api/crawl/progress":
+            if _path_only == "/api/crawl/progress":
                 import re as _re
                 log_path = DATA / "crawl.log"
                 running = crawl_lock_held()
@@ -1053,7 +1132,7 @@ def serve(port=8765):
                         "note": "no data — run ./radar.py crawl",
                     }
                 )
-            if self.path == "/api/local":
+            if _path_only == "/api/local":
                 local = detect_local_skills()
                 legacy_clis = detect_cli_tools()
                 # ponytail: merge detect_local_skills clis (brew/uv/cargo/cask) with legacy 14 CLI list
@@ -1155,7 +1234,7 @@ def serve(port=8765):
             # ponytail: 2026-09 — 手动触发 upgradable 重算。
             # POST 触发后台线程(立即返 200,不阻塞),GET 轮询状态。
             # (POST handler 实现在 do_POST 里;这里 do_GET 只返 status)
-            if self.path == "/api/local/refresh/status":
+            if _path_only == "/api/local/refresh/status":
                 self._json({
                     **_core_local.read_refresh_status(),
                     "cache": _core_local.read_upgradable_cache_meta(),
@@ -1163,7 +1242,7 @@ def serve(port=8765):
                 return
             # ponytail: /api/stats — lightweight digest for the 📊 RTK-style token economy
             # panel + ecosystem breakdown. Computed from PG (or JSON snapshot fallback).
-            if self.path == "/api/stats":
+            if _path_only == "/api/stats":
                 try:
                     stats = {"by_lang": {}, "by_topic": {}, "total_repos": 0, "total_stars": 0}
                     pg_failed = False
@@ -1348,20 +1427,52 @@ def serve(port=8765):
             # the SPA's index.html with status 200 (the client then reports a JSON
             # parse error instead of "not found").
             if _path_only.startswith("/api/"):
+                if _path_only in self._POST_ONLY:
+                    return self._method_not_allowed(_path_only, "POST")
                 return self._json(
                     {"ok": False, "error": f"unknown endpoint: {_path_only}"}, status=404
                 )
             # ponytail: 非 /api 的 GET → 托管 frontend/dist（`radar.py web` 一键开浏览器即用）
             self._serve_static()
 
+        # Routes that exist only as POST; a GET to them is 405, not 404.
+        _POST_ONLY = frozenset({
+            "/api/llm/test", "/api/restart", "/api/save_summary_batch",
+            "/api/install", "/api/install_to_target", "/api/uninstall_from_target",
+            "/api/update", "/api/uninstall", "/api/upgrade", "/api/upgrade-all",
+            "/api/crawl", "/api/local/refresh", "/api/llm/summarize", "/api/llm/cancel",
+        })
+        # Routes that exist only as GET; a POST to them is 405 as well.
+        _GET_ONLY = frozenset({
+            "/api/health", "/api/data", "/api/search", "/api/gain", "/api/stats",
+            "/api/local", "/api/install/status", "/api/crawl/progress",
+            "/api/local/refresh/status", "/api/llm/status",
+            "/feed.xml", "/feed.json",
+        })
+
+        def _method_not_allowed(self, path: str, allow: str) -> None:
+            """405 with an Allow header — a known route hit with the wrong verb."""
+            body = json.dumps(
+                {"ok": False, "error": f"method not allowed: {self.command} {path}"},
+                ensure_ascii=False,
+            ).encode("utf-8")
+            self.send_response(405)
+            self.send_header("Allow", allow)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self._write(body)
+
         def do_POST(self):
-            if self.path.startswith("/api/") and self._auth_forbidden():
+            _path_only = urllib.parse.urlparse(self.path).path
+            if _path_only.startswith("/api/") and self._auth_forbidden():
                 self._json({"ok": False, "error": "unauthorized: bearer token required"}, status=401)
                 return
             if self._origin_forbidden():
                 self._json({"ok": False, "error": "forbidden origin"}, status=403)
                 return
-            if self.path == "/api/settings":
+            if _path_only == "/api/settings":
                 # ponytail: 保存 LLM 设置。仅白名单字段落盘（防注入），
                 # provider 必须在 3 个允许值内。
                 try:
@@ -1386,7 +1497,7 @@ def serve(port=8765):
                 except Exception as e:
                     self._json({"ok": False, "error": str(e)}, status=500)
                 return
-            if self.path == "/api/llm/test":
+            if _path_only == "/api/llm/test":
                 # ponytail: 用前端提供的 provider + fields 临时测一次。
                 # 不持久化，只为「连通性 + 模型存在」反馈。
                 # SSRF note: 接受任意 URL, threat model 是 loopback-only serve。
@@ -1460,7 +1571,7 @@ def serve(port=8765):
             # 设计: spawn 一个完全独立的 `radar.py restart <port>` 子进程(独立 CLI 命令,
             # 不 fork 自当前 serve 进程), 它独立 kill 旧 + spawn 新. 我们 spawn 后立刻
             # 返回 {"status": "restarting"}. 子进程完成 kill → 新 serve 启动.
-            if self.path == "/api/restart":
+            if _path_only == "/api/restart":
                 try:
                     # Default to the port this server actually listens on (so a
                     # RADAR_PORT / fallback port survives a restart); ?port=N wins.
@@ -1513,7 +1624,7 @@ def serve(port=8765):
                 return
             # ponytail: 2026-09 — /api/save_summary_batch 给 /yz:ai skill 一次性写入多张卡的
             # 5 桶摘要(items 数组). 模型分批生成 → 一次 POST 提交,后端原子写 cache+snapshot.
-            if self.path == "/api/save_summary_batch":
+            if _path_only == "/api/save_summary_batch":
                 try:
                     body = self._read_body()
                     items = body.get("items") or []
@@ -1582,7 +1693,7 @@ def serve(port=8765):
                 except Exception as e:
                     self._json({"ok": False, "error": str(e)}, status=400)
                 return
-            if self.path == "/api/install":
+            if _path_only == "/api/install":
                 try:
                     body = self._read_body()
                     name = body.get("name", "").strip()
@@ -1622,7 +1733,7 @@ def serve(port=8765):
             # INSTALL_LOCK here: install_skill_from_github already acquires it
             # internally (non-reentrant link(2) lock in core.py); wrapping would
             # deadlock the request.
-            if self.path == "/api/install_to_target":
+            if _path_only == "/api/install_to_target":
                 try:
                     body = self._read_body()
                     name = body.get("name", "").strip()
@@ -1660,7 +1771,7 @@ def serve(port=8765):
             # ponytail: 2026-09 FU-3.1 — per-CLI uninstall 真正落地,只卸指定 CLI
             # 的 symlink 并从 SKILL_ORIGINS 的 targets 列表里剔除该 CLI,其它 CLI
             # 保留不动。
-            if self.path == "/api/uninstall_from_target":
+            if _path_only == "/api/uninstall_from_target":
                 try:
                     body = self._read_body()
                     name = body.get("name", "").strip()
@@ -1688,7 +1799,7 @@ def serve(port=8765):
                 except Exception as e:
                     self._json({"ok": False, "error": str(e)}, status=400)
                 return
-            if self.path == "/api/update":
+            if _path_only == "/api/update":
                 # ponytail: 2026-09 — 更新 = install 的 force_update 变体
                 # （git fetch + reset --hard origin/HEAD，不重新 clone）。
                 try:
@@ -1714,7 +1825,7 @@ def serve(port=8765):
                 except Exception as e:
                     self._json({"ok": False, "error": str(e)}, status=400)
                 return
-            if self.path == "/api/uninstall":
+            if _path_only == "/api/uninstall":
                 # ponytail: 2026-09 — 卸载闭环：删软链接 + 缓存目录可选保留。
                 try:
                     body = self._read_body()
@@ -1725,7 +1836,7 @@ def serve(port=8765):
                 except Exception as e:
                     self._json({"ok": False, "error": str(e)}, status=400)
                 return
-            if self.path == "/api/upgrade" or self.path.startswith("/api/upgrade?"):
+            if _path_only == "/api/upgrade":
                 try:
                     from radar_pkg.install import upgrade_one
                     qs = urllib.parse.urlparse(self.path).query
@@ -1740,7 +1851,7 @@ def serve(port=8765):
                 except Exception as e:
                     self._json({"ok": False, "error": str(e)}, status=400)
                 return
-            if self.path == "/api/upgrade-all":
+            if _path_only == "/api/upgrade-all":
                 # ponytail: 2026-09 — 批量升级 fork 子进程异步跑(ls-remote 100 项 ~ 8 分钟,
                 # 阻塞 handler 会让前端 spinner 失去响应)。
                 try:
@@ -1788,7 +1899,7 @@ def serve(port=8765):
                 except Exception as e:
                     self._json({"ok": False, "error": str(e)}, status=400)
                 return
-            if self.path == "/api/crawl":
+            if _path_only == "/api/crawl":
                 # ponytail: file-lock guard — 409 instead of spawning a doomed subprocess
                 if crawl_lock_held():
                     return self._json(
@@ -1845,7 +1956,7 @@ def serve(port=8765):
                 )
             # ponytail: 2026-09 — 手动触发 upgradable cache 重算。
             # POST 触发后台线程(立即返 200,不阻塞),GET 轮询状态。
-            if self.path == "/api/local/refresh":
+            if _path_only == "/api/local/refresh":
                 try:
                     _status = _core_local.read_refresh_status()
                     if _status.get("computing"):
@@ -1889,7 +2000,7 @@ def serve(port=8765):
             # ponytail: 2026-09 P3 — /api/llm/summarize 触发 LLM 5 桶分析。
             # 前端 Settings 抽屉按钮调此端点,后端 spawn `radar.py summarize` 后台跑。
             # 与 /api/crawl 同款:409 if running, Popen 拿 fd 后立刻关,start_new_session 防 ctrl-c。
-            if self.path == "/api/llm/summarize":
+            if _path_only == "/api/llm/summarize":
                 if summarize_lock_held():
                     return self._json(
                         {"ok": False, "error": "summarize already running"}, status=409
@@ -1944,7 +2055,7 @@ def serve(port=8765):
                 )
             # ponytail: 2026-09 — 用户主动取消。读 pid 文件 → kill 进程组
             # (start_new_session=True 时,kill PID 不够,要 killpg)→ 写 status 标志取消。
-            if self.path == "/api/llm/cancel":
+            if _path_only == "/api/llm/cancel":
                 try:
                     pid_path = core.DATA / "summarize.pid"
                     pid = int(pid_path.read_text().strip()) if pid_path.exists() else 0
@@ -1996,9 +2107,11 @@ def serve(port=8765):
                     return self._json({"ok": True, "cancelled": True, "pid": pid})
                 except Exception as e:
                     return self._json({"ok": False, "error": str(e)}, status=500)
-            if urllib.parse.urlparse(self.path).path.startswith("/api/"):
+            if _path_only.startswith("/api/"):
+                if _path_only in self._GET_ONLY:
+                    return self._method_not_allowed(_path_only, "GET, HEAD")
                 return self._json(
-                    {"ok": False, "error": f"unknown endpoint: {urllib.parse.urlparse(self.path).path}"},
+                    {"ok": False, "error": f"unknown endpoint: {_path_only}"},
                     status=404,
                 )
             self.send_error(404)
@@ -2020,7 +2133,7 @@ def serve(port=8765):
     for offset in range(50):
         try_port = port + offset
         try:
-            httpd = socketserver.ThreadingTCPServer((bind_host, try_port), Handler)
+            httpd = _Server((bind_host, try_port), Handler)
         except OSError as e:
             if e.errno == _errno.EADDRINUSE:
                 continue
@@ -2042,10 +2155,26 @@ def serve(port=8765):
         print(
             f"[serve] {url}  (loopback only · API: /api/data /api/search /api/local /api/install /api/crawl /api/llm/summarize /api/llm/status · Ctrl-C to stop)"
         )
+        # SIGTERM (docker stop, systemd, kill) must shut down as cleanly as
+        # Ctrl-C. serve_forever() runs in the main thread, so the handler can
+        # call shutdown() — it wakes serve_forever via its own wakeup socket.
+        import threading as _threading
+
+        def _on_sigterm(_signum, _frame):
+            _threading.Thread(target=httpd.shutdown, daemon=True).start()
+
+        for _sig in (_signal.SIGTERM, _signal.SIGHUP):
+            try:
+                _signal.signal(_sig, _on_sigterm)
+            except (ValueError, OSError):
+                pass
         try:
             httpd.serve_forever()
         except KeyboardInterrupt:
-            print("\n[serve] stopped")
+            pass
+        finally:
+            httpd.server_close()
+            print("\n[serve] stopped", flush=True)
 
 def web(port=8765):
     """一键打开仪表盘：已在跑就直接开浏览器；否则后台拉起 serve 再开。

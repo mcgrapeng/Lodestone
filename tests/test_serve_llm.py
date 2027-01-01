@@ -201,17 +201,23 @@ def test_llm_summarize_ollama_spawns():
         assert body.get("ok") is True, body
         assert body.get("provider") == "ollama", body
         # Wait for subprocess to finish (no README → should be near-instant).
-        # Race: the child may not have taken the lock yet when we first look, so
-        # wait for the status file (written just before the lock is released)
-        # instead of trusting "lock absent" as "finished".
+        # The handler writes llm_status.json (running=True) BEFORE the child
+        # even acquires the lock, so "status exists and lock absent" is true
+        # immediately and used to read the handler's partial payload. The
+        # terminal `analyzed` key is only written by summarize_repos at the end.
+        status_data = {}
         for _ in range(50):
             time.sleep(0.2)
-            if core.LLM_STATUS_PATH.exists() and not core.SUMMARIZE_LOCK.exists():
-                break
+            if core.LLM_STATUS_PATH.exists():
+                try:
+                    status_data = json.loads(core.LLM_STATUS_PATH.read_text())
+                except ValueError:
+                    status_data = {}
+                if "analyzed" in status_data and not core.SUMMARIZE_LOCK.exists():
+                    break
         assert not core.SUMMARIZE_LOCK.exists(), "summarize.lock stuck after 10s"
-        # status file written
         assert core.LLM_STATUS_PATH.exists(), "llm_status.json not written"
-        status_data = json.loads(core.LLM_STATUS_PATH.read_text())
+        assert "analyzed" in status_data, status_data
         assert status_data["provider"] == "ollama", status_data
         assert status_data["analyzed"] == 0, status_data
         print("  ollama POST: 200 → spawned subprocess → lock released → status written")

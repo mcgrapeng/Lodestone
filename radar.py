@@ -159,6 +159,15 @@ if __name__ == "__main__":
     load_env()
 
     cmd = sys.argv[1] if len(sys.argv) > 1 else "today"
+    # Conventional --help / -h / --version / -V must exit 0, not fall through
+    # to the "unknown command" branch (which printed __doc__ and exited 1).
+    if cmd in ("--help", "-h", "help"):
+        print(__doc__)
+        sys.exit(0)
+    if cmd in ("--version", "-V", "version"):
+        from radar_pkg import __version__
+        print(f"lodestone {__version__}")
+        sys.exit(0)
     if cmd == "crawl":
         # ponytail: 2026-09 P3 — LLM 不再随 crawl 自动跑。需要旧行为的:
         # `./radar.py crawl --with-llm`；正常用法 `./radar.py crawl` 只拉数据。
