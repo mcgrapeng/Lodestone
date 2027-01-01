@@ -44,7 +44,9 @@ COPY sources/ sources/
 COPY scrapers/ scrapers/
 COPY db/ db/
 COPY data/awesome_lists_seed.json data/awesome_lists_seed.json
-COPY SKILL.md command/ ./
+COPY SKILL.md LICENSE ./
+COPY command/ command/
+COPY scripts/healthcheck.py scripts/healthcheck.py
 COPY --from=frontend /src/frontend/dist frontend/dist
 
 RUN useradd --uid 10001 --create-home --home-dir /home/lodestone lodestone \
@@ -54,6 +56,11 @@ RUN useradd --uid 10001 --create-home --home-dir /home/lodestone lodestone \
 USER lodestone
 VOLUME ["/data"]
 EXPOSE 8765
+
+# /api/health is the same probe the docs and SKILL.md point at. A non-loopback
+# bind needs the bearer token, and the script sends $RADAR_TOKEN when set.
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+  CMD ["python3", "scripts/healthcheck.py"]
 
 # serve.py refuses a non-loopback bind without RADAR_TOKEN — compose passes it.
 CMD ["python3", "radar.py", "serve", "8765"]

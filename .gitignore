@@ -56,3 +56,11 @@ frontend/.env
 frontend/.claude/
 .superpowers
 lodestone.egg-info
+
+# ponytail: 2027-01 — local tooling artifacts (pytest-cov, editors)
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+.pytest_cache/
+.ruff_cache/
