@@ -1438,6 +1438,12 @@ def invalidate_upgradable_cache_for(name: str) -> None:
 
 _UPGRADABLE_DAEMON_STARTED: set = set()
 
+# ponytail: 2027-01 — the daemon loop and /api/local/refresh both run
+# compute_upgradable (N ls-remote calls each, GitHub rate-limited). They used to
+# run concurrently: each one overwrote upgradable_cache.json and doubled the API
+# traffic. This lock serialises them within the process.
+_UPGRADABLE_COMPUTE_LOCK = __import__("threading").Lock()
+
 
 def start_upgradable_refresh_daemon(interval_s: int = 300) -> None:
     """后台 daemon 线程 — 每 interval_s 秒重算一次 upgradable 并写 cache。
@@ -1470,6 +1476,9 @@ def start_upgradable_refresh_daemon(interval_s: int = 300) -> None:
             except Exception:
                 pass
         while True:
+            if not _UPGRADABLE_COMPUTE_LOCK.acquire(blocking=False):
+                _t.sleep(interval_s)
+                continue
             try:
                 local = detect_local_skills()
                 # 仅在确实要写进度时启用 callback(否则默认空函数开销 0)
@@ -1485,6 +1494,7 @@ def start_upgradable_refresh_daemon(interval_s: int = 300) -> None:
                     set_refresh_status(computing=False, current_name="")
                 except Exception:
                     pass
+                _UPGRADABLE_COMPUTE_LOCK.release()
             _t.sleep(interval_s)
 
     _thr.Thread(target=_loop, daemon=True, name="upgradable-refresher").start()

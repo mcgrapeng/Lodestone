@@ -1964,8 +1964,10 @@ def serve(port=8765):
             # POST 触发后台线程(立即返 200,不阻塞),GET 轮询状态。
             if _path_only == "/api/local/refresh":
                 try:
-                    _status = _core_local.read_refresh_status()
-                    if _status.get("computing"):
+                    # The daemon thread takes the same lock, so a click here can no
+                    # longer start a second parallel sweep; the lock also replaces the
+                    # racy read-then-start check on the status file.
+                    if not _core_local._UPGRADABLE_COMPUTE_LOCK.acquire(blocking=False):
                         return self._json({"ok": True, "already_running": True})
                     import threading as _thr
 
@@ -1998,8 +2000,16 @@ def serve(port=8765):
                             )
                         else:
                             _core_local.set_refresh_status(computing=False, error=None)
+                        finally:
+                            _core_local._UPGRADABLE_COMPUTE_LOCK.release()
 
-                    _thr.Thread(target=_do_refresh, daemon=True, name="manual-refresh").start()
+                    try:
+                        _thr.Thread(
+                            target=_do_refresh, daemon=True, name="manual-refresh"
+                        ).start()
+                    except Exception:
+                        _core_local._UPGRADABLE_COMPUTE_LOCK.release()
+                        raise
                     return self._json({"ok": True, "started": True})
                 except Exception as e:
                     return self._json({"ok": False, "error": str(e)}, status=500)
