@@ -1165,7 +1165,11 @@ def serve(port=8765):
                     upgradable_map = {}  # daemon 5min 内首次填充;UI 显示 dashed "未检查"
                 else:
                     missing = [n for n in skills_data if n not in upgradable_map]
-                    if missing:
+                    if missing and _core_local._UPGRADABLE_COMPUTE_LOCK.acquire(
+                        blocking=False
+                    ):
+                        # Only when no daemon/refresh sweep is already running —
+                        # otherwise this HTTP thread would double the ls-remote load.
                         try:
                             fresh = compute_upgradable(
                                 {n: skills_data[n] for n in missing}
@@ -1174,6 +1178,8 @@ def serve(port=8765):
                             _core_local.write_upgradable_cache(upgradable_map)
                         except Exception:
                             pass
+                        finally:
+                            _core_local._UPGRADABLE_COMPUTE_LOCK.release()
                 # ponytail: 把 status + sha 注入到每个 skill 节点
                 for name, info in skills_data.items():
                     if name in upgradable_map:
