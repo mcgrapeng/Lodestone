@@ -1410,20 +1410,29 @@ def write_upgradable_cache(payload: dict) -> None:
 # ponytail: 2026-09 P3 — 单条 skill 升级/卸载后立刻让 cache 反映新状态,而不是
 # 等 daemon 5 min 周期。调用方:install.upgrade_one 成功分支 + uninstall_skill。
 def invalidate_upgradable_cache_for(name: str) -> None:
-    """把 cache 里该 skill 标为 up_to_date(或直接删除),写回。"""
+    """把 cache 里该 skill 标为 up_to_date(或直接删除),写回。
+
+    ponytail: 2027-01 — cache 的键可能是 detect 的裸名(`ecc`)也可能是
+    `owner/repo`(旧 cache)。旧实现只做精确匹配,升级后徽标清不掉。
+    """
     cache = read_upgradable_cache_or_none()
     if cache is None:
         return
-    if name in cache:
-        cache[name]["upgradable"] = False
-        cache[name]["reason"] = "up_to_date"
-        cache[name]["local_sha"] = (
-            cache[name].get("remote_sha")
-            or cache[name].get("local_sha")
-        )
-    else:
+    repo = name.split("/")[-1]
+    matched = [
+        k for k in cache
+        if k == name or k == repo or k.endswith("/" + repo)
+    ]
+    if not matched:
         # 不在 cache(刚装的 skill)— 删它不影响,daemon 下次会算
         return
+    for k in matched:
+        cache[k]["upgradable"] = False
+        cache[k]["reason"] = "up_to_date"
+        cache[k]["local_sha"] = (
+            cache[k].get("remote_sha")
+            or cache[k].get("local_sha")
+        )
     write_upgradable_cache(cache)
 
 
