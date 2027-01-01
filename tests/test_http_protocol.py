@@ -50,8 +50,8 @@ def _wait_port(port: int, timeout: float = 8.0) -> bool:
     return False
 
 
-def _request(port: int, method: str, path: str):
-    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+def _request(port: int, method: str, path: str, timeout: float = 5):
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=timeout)
     try:
         conn.request(method, path)
         resp = conn.getresponse()
@@ -168,7 +168,9 @@ def test_query_string_does_not_404_known_get_routes():
             "/api/stats?x=1",
             "/api/data?sort=velocity",
         ):
-            status, _, _ = _request(port, "GET", path)
+            # /api/local shells out to probe every known CLI on a cold cache;
+            # on a loaded CI runner that can take a couple of seconds.
+            status, _, _ = _request(port, "GET", path, timeout=20)
             assert status == 200, (path, status)
     finally:
         proc.terminate()

@@ -1,10 +1,12 @@
 # -*- coding: utf-8 -*-
 """radar_pkg.detect — 本机能力扫描(平台表 + detect_local_skills + CLI 探测)。"""
 import json
+import shutil as _shutil
 import subprocess
 import sys
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from radar_pkg import core
@@ -14,6 +16,8 @@ from radar_pkg.match import (
     _load_repo_index,
     _owner_repo_from_link_target,
 )
+
+_shutil_which = _shutil.which
 
 _SKILL_PLATFORM_PATHS: dict[str, str] = {
     "claude": "~/.claude/skills",
@@ -68,10 +72,17 @@ _local_scan_cache: dict = {"ts": 0.0, "data": None}
 
 _local_scan_lock = threading.Lock()
 
+# detect_cli_tools() shells out `which` + up to four version probes per CLI
+# (20 CLIs → ~70 processes, ~1s). /api/local calls it on every request, so
+# cache the result for the same TTL as the local skill scan.
+_cli_tools_cache: dict = {"ts": 0.0, "data": None}
+
 def invalidate_local_scan():
     with _local_scan_lock:
         _local_scan_cache["ts"] = 0.0
         _local_scan_cache["data"] = None
+        _cli_tools_cache["ts"] = 0.0
+        _cli_tools_cache["data"] = None
 
 def _path_exists(p) -> bool:
     """Path.exists() that never raises (sandboxed dirs raise PermissionError)."""
@@ -386,33 +397,54 @@ def detect_local_skills(force: bool = False):
         _local_scan_cache["data"] = out
     return out
 
-def detect_cli_tools():
-    """Run `which` for KNOWN_CLIS, return {name: {path, version}}. Cheap — ~50ms total."""
-    out = {}
+def detect_cli_tools(force: bool = False):
+    """Run `which` for KNOWN_CLIS, return {name: {path, version}}.
+
+    Probes ~70 subprocesses on a cold cache (20 CLIs × which + version flags),
+    so the result is cached for _LOCAL_SCAN_TTL seconds; invalidate_local_scan()
+    clears it.
+    """
+    now = time.time()
+    with _local_scan_lock:
+        if (
+            not force
+            and _cli_tools_cache["data"] is not None
+            and now - _cli_tools_cache["ts"] < _LOCAL_SCAN_TTL
+        ):
+            return _cli_tools_cache["data"]
+    # shutil.which() resolves the path in-process — the old implementation
+    # shelled out `which` once per tool, then up to four `--version` probes.
+    # The version calls are the slow part (~1s serial), so they run in parallel.
+    found: dict[str, str] = {}
     for tool in KNOWN_CLIS:
-        try:
-            r = subprocess.run(
-                ["which", tool], capture_output=True, text=True, timeout=2
-            )
-            if r.returncode != 0:
+        path = _shutil_which(tool)
+        if path:
+            found[tool] = path
+
+    def _probe(item: tuple[str, str]) -> tuple[str, dict]:
+        tool, path = item
+        version = ""
+        for flag in ["--version", "-version", "-V", "version"]:
+            try:
+                vr = subprocess.run(
+                    [path, flag], capture_output=True, text=True, timeout=2
+                )
+                candidate = (vr.stdout or vr.stderr).strip().split("\n")[0]
+                if vr.returncode == 0 and candidate:
+                    version = candidate[:60]
+                    break
+            except (OSError, subprocess.TimeoutExpired):
                 continue
-            path = r.stdout.strip()
-            version = ""
-            # ponytail: try common version flags, take first line of first successful output
-            for flag in ["--version", "-version", "-V", "version"]:
-                try:
-                    vr = subprocess.run(
-                        [path, flag], capture_output=True, text=True, timeout=2
-                    )
-                    candidate = (vr.stdout or vr.stderr).strip().split("\n")[0]
-                    if vr.returncode == 0 and candidate:
-                        version = candidate[:60]
-                        break
-                except (OSError, subprocess.TimeoutExpired):
-                    continue
-            out[tool] = {"path": path, "version": version}
-        except (OSError, subprocess.TimeoutExpired):
-            continue
+        return tool, {"path": path, "version": version}
+
+    out: dict[str, dict] = {}
+    if found:
+        with ThreadPoolExecutor(max_workers=min(8, len(found))) as pool:
+            for tool, info in pool.map(_probe, found.items()):
+                out[tool] = info
+    with _local_scan_lock:
+        _cli_tools_cache["ts"] = time.time()
+        _cli_tools_cache["data"] = out
     return out
 
 KNOWN_CLIS = [
