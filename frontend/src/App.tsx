@@ -14,6 +14,7 @@ import { UpgradeProgressBanner } from './components/UpgradeProgressBanner'
 import { RepoDrawer } from './components/RepoDrawer'
 import { SettingsDrawer } from './components/SettingsDrawer'
 import { Skeleton } from './components/Skeleton'
+import { EmptyState } from './components/EmptyState'
 import { CrawlProgress } from './components/CrawlProgress'
 import { TabNav, type TabId } from './components/TabNav'
 import { api } from './lib/api'
@@ -471,7 +472,11 @@ export function App() {
             {activeTab === 'hot' && (
               <>
                 <HeroStats snapshot={snapshot} stats={stats} />
-                <HotNowSection repos={snapshot.hot_now} onOpen={openRepo} />
+                {snapshot.hot_now.length === 0 && snapshot.categories.length === 0 ? (
+                  <EmptyState onCrawl={handleRefresh} busy={refreshing} />
+                ) : (
+                  <HotNowSection repos={snapshot.hot_now} onOpen={openRepo} />
+                )}
               </>
             )}
 
