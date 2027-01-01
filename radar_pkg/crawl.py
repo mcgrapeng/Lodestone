@@ -349,10 +349,7 @@ def _write_llm_status(**fields) -> None:
             payload = {}
     payload.update(fields)
     payload["updated_at"] = datetime.datetime.now().isoformat(timespec="seconds")
-    core.LLM_STATUS_PATH.parent.mkdir(parents=True, exist_ok=True)
-    tmp = core.LLM_STATUS_PATH.with_suffix(".json.tmp")
-    tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=1))
-    tmp.replace(core.LLM_STATUS_PATH)
+    core.atomic_json_write(core.LLM_STATUS_PATH, payload)
 
 
 def summarize_repos(force: bool = False) -> dict:
@@ -600,9 +597,7 @@ def _write_analysis_to_snapshot(repos: list) -> None:
             if key in by_name:
                 r["analysis_5d"] = by_name[key]["analysis_5d"]
                 n_updated += 1
-    tmp = latest.with_suffix(".json.tmp")
-    tmp.write_text(json.dumps(snap, ensure_ascii=False, indent=2))
-    tmp.replace(latest)
+    core.atomic_json_write(latest, snap)
     print(f"  ✓ wrote analysis_5d to latest.json for {n_updated} repo entries")
 
 

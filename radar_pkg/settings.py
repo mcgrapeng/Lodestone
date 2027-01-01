@@ -37,10 +37,7 @@ def save(d: dict) -> None:
     """Atomic write — only whitelisted keys reach disk."""
     payload = {k: v for k, v in d.items() if k in _KEYS}
     payload["updated_at"] = time.strftime("%Y-%m-%dT%H:%M:%S")
-    core.SETTINGS_PATH.parent.mkdir(parents=True, exist_ok=True)
-    tmp = core.SETTINGS_PATH.with_suffix(".json.tmp")
-    tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=1))
-    tmp.replace(core.SETTINGS_PATH)
+    core.atomic_json_write(core.SETTINGS_PATH, payload)
 
 
 def _detect_env_provider() -> str | None:

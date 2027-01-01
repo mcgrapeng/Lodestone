@@ -1632,63 +1632,69 @@ def serve(port=8765):
                         raise ValueError("items must be a non-empty list")
                     cache_path = core.README_ZH_CACHE
                     snap_path = DATA / "latest.json"
-                    cache = {}
-                    if cache_path.exists():
-                        try:
-                            cache = json.loads(cache_path.read_text())
-                        except Exception:
-                            cache = {}
-                    snap = json.loads(snap_path.read_text()) if snap_path.exists() else {}
-                    snap_index: dict = {}
-                    for r in snap.get("hot_now", []) or []:
-                        snap_index[r.get("name", "").lower()] = r
-                    for c in snap.get("categories", []) or []:
-                        for r in c.get("repos", []) or []:
+                    # Hold the same lock readme.py uses: the crawl's README phase
+                    # rewrites this shared cache concurrently. Reading, mutating and
+                    # writing back without it loses whichever side wrote in between.
+                    from radar_pkg.readme import _CACHE_LOCK as _readme_lock
+
+                    with _readme_lock:
+                        cache = {}
+                        if cache_path.exists():
+                            try:
+                                cache = json.loads(cache_path.read_text())
+                            except Exception:
+                                cache = {}
+                        snap = json.loads(snap_path.read_text()) if snap_path.exists() else {}
+                        snap_index: dict = {}
+                        for r in snap.get("hot_now", []) or []:
+                            snap_index[r.get("name", "").lower()] = r
+                        for c in snap.get("categories", []) or []:
+                            for r in c.get("repos", []) or []:
+                                snap_index.setdefault(r.get("name", "").lower(), r)
+                        for r in snap.get("trending", []) or []:
                             snap_index.setdefault(r.get("name", "").lower(), r)
-                    for r in snap.get("trending", []) or []:
-                        snap_index.setdefault(r.get("name", "").lower(), r)
-                    now = time.strftime("%Y-%m-%dT%H:%M:%S")
-                    filled = []
-                    for item in items:
-                        name = (item.get("name") or "").strip()
-                        if not name or "/" not in name:
-                            continue
-                        sections = item.get("sections") or {}
-                        clean = {
-                            "intro": str(sections.get("intro") or "").strip()[:600],
-                            "can_do": str(sections.get("can_do") or "").strip()[:600],
-                            "problem": str(sections.get("problem") or "").strip()[:600],
-                            "competitive": str(sections.get("competitive") or "").strip()[:600],
-                            "when_to_use": str(sections.get("when_to_use") or "").strip()[:600],
-                        }
-                        key = name.lower()
-                        entry = cache.get(key) or {"text": "", "sections": {}}
-                        entry["sections"] = {**entry.get("sections", {}), **clean}
-                        entry["analysis_5d"] = {
-                            "what": clean["intro"],
-                            "can_do": clean["can_do"],
-                            "problem": clean["problem"],
-                            "alternatives": (
-                                [{"name": clean["competitive"], "pros": "", "cons": ""}]
-                                if clean["competitive"] else []
-                            ),
-                            "when_to_use": clean["when_to_use"],
-                        }
-                        entry["_analysis_5d_source"] = "skill_model"
-                        entry["_analysis_5d_at"] = now
-                        cache[key] = entry
-                        repo_snap = snap_index.get(key)
-                        if repo_snap is not None:
-                            repo_snap["summary_sections"] = {**repo_snap.get("summary_sections", {}), **clean}
-                            repo_snap["analysis_5d"] = entry["analysis_5d"]
-                        filled.append({"name": name, "buckets": sum(1 for v in clean.values() if v)})
-                    # ponytail: 原子写(tmp + rename)避免并发 worker lost update
-                    tmp_c = cache_path.with_suffix(".json.tmp")
-                    tmp_c.write_text(json.dumps(cache, ensure_ascii=False, indent=1))
-                    tmp_c.replace(cache_path)
-                    tmp_s = snap_path.with_suffix(".json.tmp")
-                    tmp_s.write_text(json.dumps(snap, ensure_ascii=False, indent=2))
-                    tmp_s.replace(snap_path)
+                        now = time.strftime("%Y-%m-%dT%H:%M:%S")
+                        filled = []
+                        for item in items:
+                            name = (item.get("name") or "").strip()
+                            if not name or "/" not in name:
+                                continue
+                            sections = item.get("sections") or {}
+                            clean = {
+                                "intro": str(sections.get("intro") or "").strip()[:600],
+                                "can_do": str(sections.get("can_do") or "").strip()[:600],
+                                "problem": str(sections.get("problem") or "").strip()[:600],
+                                "competitive": str(sections.get("competitive") or "").strip()[:600],
+                                "when_to_use": str(sections.get("when_to_use") or "").strip()[:600],
+                            }
+                            key = name.lower()
+                            entry = cache.get(key) or {"text": "", "sections": {}}
+                            entry["sections"] = {**entry.get("sections", {}), **clean}
+                            entry["analysis_5d"] = {
+                                "what": clean["intro"],
+                                "can_do": clean["can_do"],
+                                "problem": clean["problem"],
+                                "alternatives": (
+                                    [{"name": clean["competitive"], "pros": "", "cons": ""}]
+                                    if clean["competitive"] else []
+                                ),
+                                "when_to_use": clean["when_to_use"],
+                            }
+                            entry["_analysis_5d_source"] = "skill_model"
+                            entry["_analysis_5d_at"] = now
+                            cache[key] = entry
+                            repo_snap = snap_index.get(key)
+                            if repo_snap is not None:
+                                repo_snap["summary_sections"] = {
+                                    **repo_snap.get("summary_sections", {}), **clean
+                                }
+                                repo_snap["analysis_5d"] = entry["analysis_5d"]
+                            filled.append(
+                                {"name": name, "buckets": sum(1 for v in clean.values() if v)}
+                            )
+                        # ponytail: 原子写(tmp + rename)避免并发 worker lost update
+                        core.atomic_json_write(cache_path, cache)
+                        core.atomic_json_write(snap_path, snap)
                     self._json({"ok": True, "filled": filled, "count": len(filled)})
                 except Exception as e:
                     self._json({"ok": False, "error": str(e)}, status=400)

@@ -578,10 +578,7 @@ def analyze_many(repos: list, max_workers: int = LLM_CONCURRENCY, force: bool = 
                     "updated_at": _dt.datetime.now().isoformat(timespec="seconds"),
                 }
             )
-            core.LLM_STATUS_PATH.parent.mkdir(parents=True, exist_ok=True)
-            tmp = core.LLM_STATUS_PATH.with_suffix(".json.tmp")
-            tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=1))
-            tmp.replace(core.LLM_STATUS_PATH)
+            core.atomic_json_write(core.LLM_STATUS_PATH, payload)
         except Exception:
             pass  # 状态写盘失败不影响主流程
 
@@ -596,10 +593,7 @@ def analyze_many(repos: list, max_workers: int = LLM_CONCURRENCY, force: bool = 
             except Exception:
                 _payload = {}
         _payload["started_at"] = _dt.datetime.now().isoformat(timespec="seconds")
-        core.LLM_STATUS_PATH.parent.mkdir(parents=True, exist_ok=True)
-        tmp = core.LLM_STATUS_PATH.with_suffix(".json.tmp")
-        tmp.write_text(json.dumps(_payload, ensure_ascii=False, indent=1))
-        tmp.replace(core.LLM_STATUS_PATH)
+        core.atomic_json_write(core.LLM_STATUS_PATH, _payload)
     except Exception:
         pass
     completed = 0
