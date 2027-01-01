@@ -18,21 +18,13 @@ Ponytail: minimum code, stdlib only, UI lives in frontend/.
 """
 
 import json
-import subprocess
 import argparse
 import sys
 import os
-import re
-import datetime
-import time
-import http.server
-import socketserver
-import urllib.request
-import urllib.parse
-import shutil
-from concurrent.futures import ThreadPoolExecutor, as_completed
-from pathlib import Path
-import db  # ponytail: PG is source of truth (was: data/latest.json)
+# `time` and `Path` are re-exported for callers/tests that patch
+# `radar.Path.home` and read `radar.time.time()`.
+import time  # noqa: F401
+from pathlib import Path  # noqa: F401
 
 
 # ponytail: 2026-09 架构拆分 — radar.py 是薄 facade,实现在 radar_pkg/
@@ -125,21 +117,18 @@ from radar_pkg.serve import (  # noqa: F401
     web,
 )
 
-# 共享可变常量经定义模块属性访问(patch 穿透);值绑定 re-export 仅供外部读取兼容
-from radar_pkg import core as _core, detect as _detect  # noqa: E402
-GH_SEARCH_STATS = _core.GH_SEARCH_STATS
-README_ZH_CACHE = _core.README_ZH_CACHE
-SKILLS_CACHE = _core.SKILLS_CACHE
-SKILL_ORIGINS = _core.SKILL_ORIGINS
-_SEARCH_PACE = _core._SEARCH_PACE
-_SKILL_PLATFORM_PATHS = _detect._SKILL_PLATFORM_PATHS
+# ponytail: the shared mutable constants (SKILLS_CACHE, GH_SEARCH_STATS, ...)
+# are re-exported by the import block above; tests patch them on the defining
+# module (radar_pkg.core) so the facade keeps no second binding.
 
 
 def _parse_port() -> int:
-    """Shared port resolution: positional arg > RADAR_PORT env > default 8765.
+    """Shared port resolution: CLI arg > RADAR_PORT env > default 8765.
 
-    Used by serve / restart / web. The CLI arg still wins so an explicit
-    `radar.py serve 9000` behaves as before.
+    Used by serve / restart / web. Accepts a positional port as well as
+    `--port N` / `--port=N` (`.tools/restart.sh` and systemd units use the flag
+    form); before this, the flag was silently ignored and the server fell back
+    to 8765.
     """
     env_port = os.environ.get("RADAR_PORT", "").strip()
     default_port = 8765
@@ -151,8 +140,15 @@ def _parse_port() -> int:
         except ValueError:
             pass
     parser = argparse.ArgumentParser(prog="radar.py", add_help=False)
-    parser.add_argument("port", nargs="?", type=int, default=default_port)
-    return parser.parse_known_args(sys.argv[2:])[0].port
+    parser.add_argument("port", nargs="?", type=int, default=None)
+    parser.add_argument("--port", dest="flag_port", type=int, default=None)
+    ns = parser.parse_known_args(sys.argv[2:])[0]
+    for candidate in (ns.port, ns.flag_port):
+        if candidate is not None:
+            if 0 < candidate < 65536:
+                return candidate
+            break
+    return default_port
 
 
 if __name__ == "__main__":

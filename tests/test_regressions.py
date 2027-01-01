@@ -175,6 +175,21 @@ def test_parse_port_honors_radar_port_env_and_cli_wins():
         os.environ, {"RADAR_PORT": ""}
     ):
         assert radar._parse_port() == 8765
+    # `--port N` / `--port=N` (used by .tools/restart.sh and systemd units) used
+    # to be silently ignored, falling back to the default port.
+    with patch.object(sys, "argv", ["radar.py", "serve", "--port", "8812"]), patch.dict(
+        os.environ, {"RADAR_PORT": ""}
+    ):
+        assert radar._parse_port() == 8812
+    with patch.object(sys, "argv", ["radar.py", "serve", "--port=8813"]), patch.dict(
+        os.environ, {"RADAR_PORT": "9100"}
+    ):
+        assert radar._parse_port() == 8813
+    # A positional port outranks the flag.
+    with patch.object(
+        sys, "argv", ["radar.py", "serve", "9001", "--port", "8812"]
+    ), patch.dict(os.environ, {"RADAR_PORT": "9100"}):
+        assert radar._parse_port() == 9001
 
 
 if __name__ == "__main__":
