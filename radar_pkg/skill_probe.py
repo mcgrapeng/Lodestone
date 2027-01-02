@@ -23,6 +23,7 @@ probe_force=True 或 force=True 时全量重测。
 import json
 import subprocess
 import sys
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -31,6 +32,17 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from radar_pkg import core
 
 _SKILL_FILES = ("SKILL.md", "skill.md", "SKILL.yaml")
+
+# ponytail: 2027-01 — 网络不可达熔断。raw.githubusercontent.com 不通时每次 HEAD
+# 等满 timeout(8s)，单 repo 最多 51 次 → 6.8 分钟/repo，4391 个 repo 能把 crawl
+# 卡死几小时且零日志。连续 3 次「不确定」即放弃该 repo；跑满一批全是「不确定」
+# 就置位 _PROBE_ABORT，所有线程立刻停止发请求（不写缓存，下次 crawl 重试）。
+_UNKNOWN_STREAK_ABORT = 3
+_PROBE_ABORT = threading.Event()
+
+
+class _ProbeAborted(Exception):
+    """内部信号：本 repo 探测中遇到连续网络失败，提前放弃。"""
 
 # ponytail: 2027-01 — 缓存 TTL。旧实现「命中即永远 True/False」:一个仓库后来加了
 # SKILL.md 也永远不会被重新发现（前端「安装为 Skill」按钮永远不出现）。
@@ -122,33 +134,50 @@ def _probe_one(full_name: str, cache: dict) -> tuple[bool, bool]:
     is_skill = False
     saw_unknown = False
     branch = resolved or "main"
+    # ponytail: 2027-01 — 单 repo 内短路。网络不可达时每个 HEAD 要等满 8s
+    # 超时，51 次 = 6.8 分钟/repo；连续 3 次「不确定」就直接放弃该 repo（不写缓存）。
+    consecutive_unknown = 0
 
     for br in branches:
+        if _PROBE_ABORT.is_set():
+            return False, False
+
         def _probe(path: str, _br: str = br) -> bool:
-            nonlocal saw_unknown
+            nonlocal saw_unknown, consecutive_unknown
+            if _PROBE_ABORT.is_set():
+                raise _ProbeAborted
             st = _head_status(
                 f"https://raw.githubusercontent.com/{full_name}/{_br}/{path}"
             )
             if st == "hit":
+                consecutive_unknown = 0
                 return True
             if st == "unknown":
                 saw_unknown = True
+                consecutive_unknown += 1
+                if consecutive_unknown >= _UNKNOWN_STREAK_ABORT:
+                    raise _ProbeAborted
+            else:
+                consecutive_unknown = 0
             return False
 
-        # L1: 根目录 SKILL.md / skill.md / SKILL.yaml
-        for fname in _SKILL_FILES:
-            if _probe(fname):
-                is_skill = True
-                break
-        # L2 + L3: 目录约定（根未命中才探测 — 节省预算）
-        if not is_skill:
-            for d in _SKILL_DIRS:
-                for sname in _COMMON_SKILL_NAMES:
-                    if _probe(f"{d}/{sname}/SKILL.md"):
-                        is_skill = True
-                        break
-                if is_skill:
+        try:
+            # L1: 根目录 SKILL.md / skill.md / SKILL.yaml
+            for fname in _SKILL_FILES:
+                if _probe(fname):
+                    is_skill = True
                     break
+            # L2 + L3: 目录约定（根未命中才探测 — 节省预算）
+            if not is_skill:
+                for d in _SKILL_DIRS:
+                    for sname in _COMMON_SKILL_NAMES:
+                        if _probe(f"{d}/{sname}/SKILL.md"):
+                            is_skill = True
+                            break
+                    if is_skill:
+                        break
+        except _ProbeAborted:
+            return False, False
         if is_skill:
             branch = br
             break
@@ -235,6 +264,7 @@ def probe_skills(
     重新被发现。探测不确定（409/429/超时）不写缓存。
     """
     cache = _load_cache()
+    _PROBE_ABORT.clear()
     out: dict[str, bool] = {}
     todo: list[str] = []
     for n in full_names:
@@ -257,31 +287,58 @@ def probe_skills(
         )
         completed = 0
         inconclusive = 0
+        # ponytail: 2027-01 — 熔断。raw.githubusercontent.com 不通时每个 repo 最多
+        # 51 次 HEAD × 8s 超时，4391 个 repo 能让 crawl 卡死数小时且零日志。每批
+        # 跑完统计「不确定」比例，连续几批几乎全是不确定就直接停，把剩余 repo 当
+        # 不确定处理（不写缓存，下次 crawl 重试）。网络正常时（批次里有 hit/miss）
+        # 熔断器不会触发。
+        aborted = False
         with ThreadPoolExecutor(max_workers=max_workers) as ex:
-            futs = {ex.submit(_probe_one, n, cache): n for n in todo}
-            for fut in as_completed(futs):
-                n = futs[fut]
-                try:
-                    is_skill, certain = fut.result()
-                except Exception:
-                    is_skill, certain = False, False
-                # Inconclusive probes (rate limit / offline) still answer False for
-                # this run but were not written to the cache, so a later crawl can
-                # retry instead of inheriting the negative verdict forever.
-                out[n.lower()] = bool(is_skill)
-                if not certain:
-                    inconclusive += 1
-                completed += 1
-                if completed % 200 == 0:
+            # 分批提交，才能在批与批之间决定是否熔断。
+            chunk = max(max_workers * 4, 32)
+            for start in range(0, len(todo), chunk):
+                batch = todo[start : start + chunk]
+                futs = {ex.submit(_probe_one, n, cache): n for n in batch}
+                batch_unknown = 0
+                for fut in as_completed(futs):
+                    n = futs[fut]
+                    try:
+                        is_skill, certain = fut.result()
+                    except Exception:
+                        is_skill, certain = False, False
+                    # Inconclusive probes (rate limit / offline) still answer False
+                    # for this run but were not written to the cache, so a later
+                    # crawl can retry instead of inheriting the negative verdict
+                    # forever.
+                    out[n.lower()] = bool(is_skill)
+                    if not certain:
+                        inconclusive += 1
+                        batch_unknown += 1
+                    completed += 1
+                if completed % 200 < chunk:
                     _save_cache(cache)
                     print(
                         f"    ... {completed}/{len(todo)} probed, {sum(1 for v in out.values() if v)} skills so far"
                     )
+                if len(batch) >= 8 and batch_unknown == len(batch):
+                    aborted = True
+                    _PROBE_ABORT.set()  # 让并发线程立刻停发 HEAD
+                    for rest in todo[start + len(batch) :]:
+                        out[rest.lower()] = False
+                        inconclusive += 1
+                    print(
+                        f"  ! skill probe: network unreachable — aborted after {completed}/{len(todo)} "
+                        f"({inconclusive} not cached, will retry next crawl)",
+                        flush=True,
+                    )
+                    break
         _save_cache(cache)
         if inconclusive:
             print(
                 f"  ! skill probe: {inconclusive} repo(s) inconclusive (network/rate-limit) — not cached, will retry"
             )
+        if aborted:
+            completed = len(todo)
     n_skills = sum(1 for v in out.values() if v)
     print(f"  ✓ skill probe done: {n_skills}/{len(out)} are installable as skills")
     return out
