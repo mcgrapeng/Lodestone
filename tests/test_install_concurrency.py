@@ -159,6 +159,7 @@ def test_skill_probe_force_keeps_unrelated_entries():
         "keep/me": {"is_skill": True, "probed_at": "2099-01-01T00:00:00"},
     }))
     with mock.patch.object(core, "SKILL_PROBE_CACHE", cache_path), \
+         mock.patch.object(sp, "_raw_reachable", return_value=True), \
          mock.patch.object(sp, "_resolve_branch", return_value="main"), \
          mock.patch.object(sp, "_head_status", return_value="miss"):
         sp.probe_skills(["new/repo"], force=True)
@@ -182,6 +183,7 @@ def test_skill_probe_reprobes_expired_entry():
         return "hit"
 
     with mock.patch.object(core, "SKILL_PROBE_CACHE", cache_path), \
+         mock.patch.object(sp, "_raw_reachable", return_value=True), \
          mock.patch.object(sp, "_resolve_branch", return_value="main"), \
          mock.patch.object(sp, "_head_status", side_effect=head):
         out = sp.probe_skills(["old/repo"])
@@ -207,6 +209,7 @@ def test_readme_merge_preserves_concurrent_sections():
         return "# readme", "https://raw.example/a/b"
 
     with mock.patch.object(core, "README_ZH_CACHE", cache_path), \
+         mock.patch.object(readme, "_raw_reachable", return_value=True), \
          mock.patch.object(readme, "_fetch_readme_from_github", side_effect=fake_fetch):
         readme.fetch_and_cache_readmes([{"name": "a/b", "url": "https://github.com/a/b"}])
     final = json.loads(cache_path.read_text())["a/b"]
