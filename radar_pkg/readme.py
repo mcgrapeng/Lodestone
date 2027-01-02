@@ -16,6 +16,7 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
@@ -86,6 +87,24 @@ def _fetch_readme_from_github(
     return None
 
 
+def _raw_reachable(timeout: int = 6) -> bool:
+    """raw.githubusercontent.com 是否可达（HEAD 根路径，任意 HTTP 状态即视为可达）。
+
+    ponytail: 2027-01 — 用于在 README 抓取 / skill 探测前做一次快速预检，避免
+    网络不通时对上千个 repo 逐条等 20s 超时。
+    """
+    try:
+        req = urllib.request.Request("https://raw.githubusercontent.com/", method="HEAD")
+        req.add_header("User-Agent", "lodestone/1.0")
+        with urllib.request.urlopen(req, timeout=timeout):
+            return True
+    except urllib.error.HTTPError:
+        # 任何 HTTP 响应（301/404）都说明主机可达
+        return True
+    except Exception:
+        return False
+
+
 def fetch_and_cache_readmes(repos: list, max_workers: int = 6) -> int:
     """为 GitHub repos 抓 README，raw_md 写入 README_ZH_CACHE（llm_analyze 备料）。
     缓存已有 raw_md 的跳过；失败静默。写回时保留磁盘上已有的 sections /
@@ -146,10 +165,21 @@ def fetch_and_cache_readmes(repos: list, max_workers: int = 6) -> int:
             bar("readmes", _done_count, len(todo), width=32)
 
     if todo:
-        with ThreadPoolExecutor(max_workers=max_workers) as ex:
-            list(ex.map(_fetch_one, todo))
-        if _have_bar:
-            _done(f"readme cached: {len(todo)}/{len(todo)} entries ({time.monotonic()-_t_rm:.0f}s)")
+        # ponytail: 2027-01 — 预检。raw 不通时单 repo 要 4 文件名 × (20s urllib + 20s curl)
+        # ≈ 160s，1616 个 repo / 6 并发能拖一整晚且零日志（2027-01-02 实测 crawl 卡死）。
+        # 先用 6s 探一次端点连通性，不通就整段跳过（不写缓存，下次 crawl 重抓）。
+        if not _raw_reachable():
+            print(
+                "  ! readme fetch: raw.githubusercontent.com unreachable — skipping this phase",
+                flush=True,
+            )
+            if _have_bar:
+                _done(f"readme cached: 0/{len(todo)} entries (network unreachable)")
+        else:
+            with ThreadPoolExecutor(max_workers=max_workers) as ex:
+                list(ex.map(_fetch_one, todo))
+            if _have_bar:
+                _done(f"readme cached: {len(todo)}/{len(todo)} entries ({time.monotonic()-_t_rm:.0f}s)")
     # ponytail: 锁内重读 disk 合并写回。/api/save_summary_batch 也写同一文件,
     # 不重读 disk 直接写 cache 会把并发的新桶数据覆盖丢。
     with _CACHE_LOCK:

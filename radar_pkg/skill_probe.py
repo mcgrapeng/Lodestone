@@ -86,6 +86,23 @@ _COMMON_SKILL_NAMES = (
 )
 
 
+def _raw_reachable(timeout: int = 6) -> bool:
+    """raw.githubusercontent.com 是否可达（任意 HTTP 响应即视为可达）。
+
+    ponytail: 2027-01 — 用于在探测前做一次快速预检，避免网络不通时对上千个
+    repo 逐条等 8s 超时。
+    """
+    try:
+        req = urllib.request.Request("https://raw.githubusercontent.com/", method="HEAD")
+        req.add_header("User-Agent", "lodestone/1.0")
+        with urllib.request.urlopen(req, timeout=timeout):
+            return True
+    except urllib.error.HTTPError:
+        return True
+    except Exception:
+        return False
+
+
 def _head_status(url: str, timeout: int = 8) -> str:
     """HEAD 请求结果的三态：'hit' (200) / 'miss' (404) / 'unknown' (其余)。
 
@@ -285,6 +302,17 @@ def probe_skills(
         print(
             f"  · skill probe: {len(todo)} repos to check (cache: {len(out)}/{len(full_names)})"
         )
+        # ponytail: 2027-01 — 预检：raw 不通就别开线程池（哪怕有熔断，96 次 HEAD
+        # 也要 1.5 分钟）。预检失败直接整段跳过、不写缓存。
+        if not _raw_reachable():
+            print(
+                "  ! skill probe: raw.githubusercontent.com unreachable — skipping "
+                f"({len(todo)} repo(s) not cached, will retry next crawl)",
+                flush=True,
+            )
+            for n in todo:
+                out[n.lower()] = False
+            return out
         completed = 0
         inconclusive = 0
         # ponytail: 2027-01 — 熔断。raw.githubusercontent.com 不通时每个 repo 最多
