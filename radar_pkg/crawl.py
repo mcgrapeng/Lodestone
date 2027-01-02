@@ -173,6 +173,44 @@ def _count_from_snapshot(mod_name: str) -> int:
     return n
 
 
+def _count_from_db(mod_name: str) -> int:
+    """Count repos per source bucket straight from Postgres.
+
+    ponytail: 2027-01 — `_count_from_snapshot()` only reads data/latest.json, but
+    a PG-backed crawl never writes that file → data-provenance.json got all-zero
+    `sources_count` and the /api/data source marquee showed 0 for every source.
+    Prefer PG when available, fall back to the snapshot for JSON-only runs.
+    """
+    rules = {
+        "huggingface": "source LIKE 'huggingface%'",
+        "mcp": "source = 'mcp_registry'",
+        "arxiv": "source = 'arxiv'",
+        "github": (
+            "(source LIKE 'github%' OR source IN ('github_search_html', 'gh_graphql'))"
+        ),
+        "awesome_lists": "source = 'awesome_lists'",
+        "hackernews_ai": "source = 'hackernews_ai'",
+    }
+    where = rules.get(mod_name)
+    if not where:
+        return 0
+    try:
+        import db as _db
+
+        if not _db._DB_OK:
+            return 0
+        conn = _db.connect()
+        try:
+            cur = conn.cursor()
+            cur.execute(f"SELECT count(*) FROM repos WHERE is_ai_relevant AND {where}")
+            row = cur.fetchone()
+            return int(row[0]) if row else 0
+        finally:
+            conn.close()
+    except Exception:
+        return 0
+
+
 def _write_provenance() -> None:
     """FU-3.1 — write data/data-provenance.json with crawl-coverage counts.
     Reads from CATEGORIES registry (sources), TOP_5K_QUERIES / TOP_5K_LIMIT,
@@ -204,12 +242,17 @@ def _write_provenance() -> None:
         return mod._get_count() if hasattr(mod, "_get_count") else 0
 
     sources_count = {
-        "github": _count_from_snapshot("github"),
-        "huggingface": _count_from_snapshot("huggingface"),
-        "mcp": _count_from_snapshot("mcp"),
-        "arxiv": _count_from_snapshot("arxiv"),
-        "awesome_lists": _count_from_snapshot("awesome_lists") or _safe_count(awesome_lists),
-        "hackernews_ai": _count_from_snapshot("hackernews_ai") or _safe_count(hackernews_ai),
+        "github": _count_from_db("github") or _count_from_snapshot("github"),
+        "huggingface": _count_from_db("huggingface")
+        or _count_from_snapshot("huggingface"),
+        "mcp": _count_from_db("mcp") or _count_from_snapshot("mcp"),
+        "arxiv": _count_from_db("arxiv") or _count_from_snapshot("arxiv"),
+        "awesome_lists": _count_from_db("awesome_lists")
+        or _count_from_snapshot("awesome_lists")
+        or _safe_count(awesome_lists),
+        "hackernews_ai": _count_from_db("hackernews_ai")
+        or _count_from_snapshot("hackernews_ai")
+        or _safe_count(hackernews_ai),
     }
     payload = {
         "queries_total": len(TOP_5K_QUERIES),
